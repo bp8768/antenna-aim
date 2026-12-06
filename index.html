@@ -61,6 +61,7 @@ html,body{height:100%}
 body{
   margin:0;background:var(--plane);color:var(--ink);font-family:var(--font);
   font-size:16px;line-height:1.45;-webkit-text-size-adjust:100%;
+  touch-action:manipulation;
   display:flex;flex-direction:column;overscroll-behavior-y:none;
 }
 #main{
@@ -93,6 +94,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .btn:active{transform:scale(.97)}
 .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 .btn.wide{width:100%}
+button,.chk,.seg button,.step{touch-action:manipulation}
 .btn:disabled{opacity:.4}
 .btn.armed{background:var(--q-poor);border-color:var(--q-poor);color:#fff}
 .btn.danger{color:var(--q-poor)}
@@ -104,6 +106,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 }
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);
   box-shadow:0 1px 3px rgba(11,11,11,.14)}
+#seg-pol button{flex-direction:column;gap:3px;min-height:66px;padding:6px 0}
+.polico{width:30px;height:30px;display:block}
+.polico .pb{fill:none;stroke:var(--ink-3);stroke-width:1.2;opacity:.45}
+.polico .pe{stroke:currentColor;stroke-width:3.2;stroke-linecap:round}
+#seg-pol button[aria-pressed="true"] .pe{stroke:var(--accent)}
 label.fl{display:block;font-size:12px;font-weight:600;letter-spacing:.03em;
   text-transform:uppercase;color:var(--ink-3);margin:0 0 5px}
 input[type=text],input[type=number]{
@@ -159,17 +166,23 @@ input:focus-visible,button:focus-visible,.chk:focus-visible{
 .legend{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
 
 /* ---- table ---- */
-.signed{display:flex;align-items:stretch;border:1px solid var(--line);
-  border-radius:10px;overflow:hidden;background:var(--surface)}
+.signed{display:flex;align-items:stretch;border:1px solid var(--hair);
+  border-radius:10px;overflow:hidden;background:var(--surface-2)}
 .signed .sgn{display:flex;align-items:center;justify-content:center;
   min-width:42px;font-size:18px;font-weight:650;color:var(--ink-2);
-  background:var(--surface-2);border:0;border-right:1px solid var(--line);
+  background:var(--surface-2);border:0;border-right:1px solid var(--hair);
   font-family:var(--font)}
 .signed .tog{cursor:pointer;color:var(--accent)}
 .signed .tog[data-neg="1"]{color:#fff;background:var(--q-poor)}
 .signed input{border:0;border-radius:0;flex:1;min-width:0;background:transparent}
 .signed input:focus{outline:2px solid var(--accent);outline-offset:-2px}
 tr.prior td{opacity:.55}
+.delcell{width:1%;padding-left:2px!important;padding-right:6px!important}
+.del{min-height:34px;min-width:34px;padding:0 8px;border-radius:8px;
+  font-size:19px;line-height:1;color:var(--ink-3);background:transparent;
+  font-family:var(--font)}
+.del.armed{background:var(--q-poor);color:#fff;font-size:13px;font-weight:600;
+  padding:0 10px}
 .tw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
 @media (max-width:520px){
   /* RSRQ, Band and Pol stay in the export and in the printed sheet; on a phone
@@ -177,7 +190,9 @@ tr.prior td{opacity:.55}
   .tw th:nth-child(5), .tw td:nth-child(5),
   .tw th:nth-child(6), .tw td:nth-child(6),
   .tw th:nth-child(7), .tw td:nth-child(7){display:none}
-  .tw th, .tw td{padding-left:6px;padding-right:6px}
+  .tw th, .tw td{padding-left:5px;padding-right:5px}
+  .delcell{padding-left:0!important;padding-right:0!important}
+  .del{min-width:30px;padding:0 4px}
 }
 table{border-collapse:collapse;width:100%;font-size:13px;
   font-variant-numeric:tabular-nums}
@@ -373,10 +388,29 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
     <div style="margin-top:12px">
       <label class="fl">Polarization</label>
       <div class="seg" id="seg-pol">
-        <button data-v="V" aria-pressed="true">Vertical</button>
-        <button data-v="+45" aria-pressed="false">+45&deg;</button>
-        <button data-v="-45" aria-pressed="false">&minus;45&deg;</button>
+        <button data-v="V" aria-pressed="true">
+          <svg class="polico" viewBox="0 0 34 34" aria-hidden="true">
+            <circle cx="17" cy="17" r="12.5" class="pb"/>
+            <line x1="17" y1="5.5" x2="17" y2="28.5" class="pe"/></svg>
+          <span>Vertical</span></button>
+        <button data-v="+45" aria-pressed="false">
+          <svg class="polico" viewBox="0 0 34 34" aria-hidden="true">
+            <circle cx="17" cy="17" r="12.5" class="pb"/>
+            <line x1="8.7" y1="25.3" x2="25.3" y2="8.7" class="pe"/></svg>
+          <span>+45&deg;</span></button>
+        <button data-v="-45" aria-pressed="false">
+          <svg class="polico" viewBox="0 0 34 34" aria-hidden="true">
+            <circle cx="17" cy="17" r="12.5" class="pb"/>
+            <line x1="8.7" y1="8.7" x2="25.3" y2="25.3" class="pe"/></svg>
+          <span>&minus;45&deg;</span></button>
       </div>
+      <p class="hint" style="margin-top:7px">Stand <b>behind</b> the antenna and look
+        the way it points. The bar shows which way the elements run: straight up and
+        down, or tilted. Rotate the whole antenna on the stub pipe to change it; the
+        aim does not move.</p>
+      <p class="hint" style="margin-top:4px"><b>Start with Vertical.</b> Try a slant
+        only after the best bearing is found, and keep it only if both carriers get
+        better.</p>
     </div>
 
     <button class="btn primary wide" id="logbtn" style="margin-top:14px">Log reading</button>
@@ -403,8 +437,8 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
 
 <!-- ====================== EXPORT ====================== -->
 <section id="v-export" class="view">
-  <h1>Export</h1>
-  <p class="sub">Everything lives on this phone until you export it.</p>
+  <h1>Save</h1>
+  <p class="sub">Everything lives on this phone until you save it somewhere else.</p>
 
   <div class="card">
     <h2>Save or send</h2>
@@ -416,16 +450,6 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
       <button class="btn" id="x-json">JSON</button>
     </div>
     <p class="hint" id="xmsg" aria-live="polite"></p>
-  </div>
-
-  <div class="card">
-    <h2>Raw data</h2>
-    <p class="hint" style="margin-top:-4px">Copy this if the buttons above are blocked.</p>
-    <textarea id="rawout" readonly></textarea>
-    <div class="grid2" style="margin-top:10px">
-      <button class="btn" id="x-copyjson">Copy JSON</button>
-      <button class="btn" id="x-copycsv">Copy CSV</button>
-    </div>
   </div>
 
   <div class="card">
@@ -445,6 +469,16 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
         with.</p>
     </div>
     <p class="hint" id="impmsg" aria-live="polite"></p>
+  </div>
+
+  <div class="card">
+    <h2>Raw data</h2>
+    <p class="hint" style="margin-top:-4px">Copy this if the buttons above are blocked.</p>
+    <textarea id="rawout" readonly></textarea>
+    <div class="grid2" style="margin-top:10px">
+      <button class="btn" id="x-copyjson">Copy JSON</button>
+      <button class="btn" id="x-copycsv">Copy CSV</button>
+    </div>
   </div>
 
   <div class="card">
@@ -475,7 +509,7 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
   <button role="tab" aria-selected="false" data-v="export">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
       stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/>
-      <path d="M8 7l4-4 4 4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>Export</button>
+      <path d="M8 7l4-4 4 4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>Save</button>
 </nav>
 
 <script>
@@ -782,14 +816,15 @@ function renderResult(){
   $("#resultbody").innerHTML=h;
 }
 
-function table(sorted){
+function table(sorted, delible){
   let rows = S.readings.slice();
   if(sorted) rows.sort((a,b)=> (b.rsrp===null?-999:b.rsrp)-(a.rsrp===null?-999:a.rsrp));
   const best = bestOverall();
   if(!rows.length) return `<div class="empty">No readings yet.</div>`;
   return `<div class="tw"><table><thead><tr>
     <th>Brg</th><th>Carrier</th><th>RSRP</th><th>SINR</th><th>RSRQ</th>
-    <th>Band</th><th>Pol</th><th>Quality</th></tr></thead><tbody>` +
+    <th>Band</th><th>Pol</th><th>Quality</th>${delible?"<th></th>":""}
+    </tr></thead><tbody>` +
     rows.map(r=>{ const b=band(r.rsrp);
       const cls = [best&&r.id===best.id?"best":"", r.prior?"prior":""]
                   .filter(Boolean).join(" ");
@@ -802,7 +837,10 @@ function table(sorted){
         <td>${r.rsrq===null?"&mdash;":r.rsrq}</td>
         <td>${r.band||"&mdash;"}</td><td>${r.pol}</td>
         <td><span class="chip" style="background:var(--surface-2)">
-          <span class="dot" style="background:${b.c}"></span>${b.n}</span></td></tr>`;
+          <span class="dot" style="background:${b.c}"></span>${b.n}</span></td>
+        ${delible?`<td class="delcell"><button class="del" data-id="${r.id}"
+          aria-label="Delete the ${r.carrier} reading at ${r.bearing} degrees"
+          >&times;</button></td>`:""}</tr>`;
     }).join("") + `</tbody></table></div>`;
 }
 
@@ -912,7 +950,7 @@ function refresh(){
   $("#rempty").style.display=has?"none":"";
   t.style.display=has?"":"none";
   if(has){
-    t.innerHTML = table(false).replace(/^<div class="tw"><table>/,"").replace(/<\/table><\/div>$/,"");
+    t.innerHTML = table(false, true).replace(/^<div class="tw"><table>/,"").replace(/<\/table><\/div>$/,"");
   }
   drawPolar(); renderResult(); $("#rawout").value=json();
 }
@@ -1011,6 +1049,26 @@ function init(){
   });
   $("#logbtn").addEventListener("click",()=>addReading(false));
   $("#nosig").addEventListener("click",()=>addReading(true));
+  // Delete one specific reading. Two taps, because a stray tap in the table
+  // should not silently destroy a measurement someone climbed a mast for.
+  const disarmAll = () => $$("#rtable button.del").forEach(x=>{
+    x.classList.remove("armed"); x.innerHTML="&times;"; x.dataset.arm="0"; });
+  $("#rtable").addEventListener("click", e=>{
+    const b = e.target.closest("button.del"); if(!b) return;
+    if(b.dataset.arm === "1"){
+      const i = S.readings.findIndex(r=>r.id===b.dataset.id);
+      if(i >= 0){
+        const r = S.readings.splice(i,1)[0]; save(); refresh();
+        $("#savedmsg").textContent =
+          "Deleted the "+r.carrier+" reading at "+r.bearing+"\u00b0.";
+      }
+      return;
+    }
+    disarmAll();
+    b.dataset.arm="1"; b.textContent="Delete"; b.classList.add("armed");
+    setTimeout(()=>{ if(b.isConnected && b.dataset.arm==="1") disarmAll(); }, 5000);
+  });
+
   armConfirm("#undo","Tap again to remove",()=>{
     if(!S.readings.length){ return; }
     const r = S.readings.pop(); save(); refresh();
