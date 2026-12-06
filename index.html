@@ -164,6 +164,21 @@ input:focus-visible,button:focus-visible,.chk:focus-visible{
   font-size:12px;font-weight:650;letter-spacing:.01em}
 .dot{width:9px;height:9px;border-radius:50%;flex:none}
 .legend{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+#plan,#tprof{display:block;width:100%;height:auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);
+  white-space:nowrap}
+.trow{display:flex;align-items:center;gap:9px;width:100%;text-align:left;
+  padding:9px 8px;border-radius:var(--r-sm);border-bottom:1px solid var(--hair);
+  font-size:13.5px;color:var(--ink);background:transparent;touch-action:manipulation}
+.trow:last-child{border-bottom:0}
+.trow[aria-pressed="true"]{background:var(--surface-2)}
+.trow .tid{font-weight:700;min-width:30px}
+.trow .tkm{color:var(--ink-2);font-variant-numeric:tabular-nums}
+.trow .tbr{color:var(--ink-3);font-variant-numeric:tabular-nums;margin-left:auto}
+.losdot{width:11px;height:11px;border-radius:50%;flex:none}
+.los-clear{background:var(--q-excellent)}
+.los-graze{background:var(--q-usable)}
+.los-blocked{background:transparent;box-shadow:inset 0 0 0 2px var(--ink-3)}
 
 /* ---- table ---- */
 .signed{display:flex;align-items:stretch;border:1px solid var(--hair);
@@ -335,6 +350,60 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
 </section>
 
 <!-- ====================== SURVEY ====================== -->
+<section id="v-map" class="view">
+  <h1>Map</h1>
+  <p class="sub">Where a signal could come from. The Survey tab says where it
+    actually does.</p>
+
+  <div class="card">
+    <h2>Line of sight from the gateway</h2>
+    <div id="mapsum" class="tiles"></div>
+    <div class="note" style="margin-bottom:0">
+      <b>Terrain was computed, not guessed.</b> Every path was cut against the
+      USGS 10&nbsp;m elevation model with a 4/3&nbsp;earth curve and a 900&nbsp;MHz
+      Fresnel zone, before the trip. Nothing here needs a signal, so it all works
+      at the mast.</div>
+  </div>
+
+  <div class="card">
+    <svg id="plan" viewBox="0 0 400 400" role="img"
+      aria-labelledby="plantitle"></svg>
+    <p id="plantitle" class="sr">Plan view of the surrounding towers, magnetic
+      north up, with range rings every ten kilometres. The table below carries
+      the same data.</p>
+    <div id="planleg" class="legend"></div>
+    <p class="hint">Magnetic north up, to match your compass and every other
+      bearing in this tool. The shaded wedge is the antenna beam at the bearing
+      set on the Survey tab &mdash; change it there and it swings here.</p>
+  </div>
+
+  <div class="card">
+    <h2>Towers</h2>
+    <p class="hint" style="margin-top:0">Clear paths first. Tap one for its
+      terrain profile.</p>
+    <div id="towerlist"></div>
+  </div>
+
+  <div class="card" id="towerdetail"></div>
+
+  <div class="card">
+    <h2>Reading this</h2>
+    <p class="hint" style="margin-top:0"><b>Clear</b> means the whole first
+      Fresnel zone misses the ground: the path behaves like free space.
+      <b>Grazing</b> means terrain cuts into that zone &mdash; such a path often
+      works, but it fades in rain and in summer foliage.
+      <b>Blocked</b> means the straight line hits dirt, and what arrives has bent
+      over a ridge, losing the decibels shown.</p>
+    <p class="hint">A blocked tower is not always a dead tower. Signal reflects,
+      and the survey sometimes finds one the terrain says should be gone. That is
+      why the recommendation comes from the measurements and not from this page.</p>
+    <p class="hint">Tower positions and heights come from the public structure
+      registry and from the original site survey. Heights marked assumed are just
+      that, so treat a marginal verdict on one of those as uncertain in both
+      directions.</p>
+  </div>
+</section>
+
 <section id="v-survey" class="view">
   <h1>Survey</h1>
   <p class="sub">Turn the antenna, wait 15&ndash;20 s for the numbers to settle, then log.</p>
@@ -511,6 +580,10 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
       stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/>
       <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>Setup</button>
+  <button role="tab" aria-selected="false" data-v="map">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 7v13l6-3 6 3 6-3V4l-6 3z"/>
+      <path d="M9 4v13"/><path d="M15 7v13"/></svg>Map</button>
   <button role="tab" aria-selected="false" data-v="survey">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
       stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/>
@@ -531,12 +604,23 @@ textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Men
 const KEY = "aim.v1";
 const BEAM_DEG  = 42;              // A62 3 dB beamwidth, horizontal
 const HALF_BEAM = BEAM_DEG / 2;
-const PREDICTED = [
-  {m:166, label:"Two-tower site, 13.5 km"},
-  {m:148, label:"Ridge site, 36.3 km"},
-  {m:129, label:"Ridge site, 21.4 km"},
-  {m:284, label:"Clear but distant, 36.2 km"}
-];
+/* Terrain analysis baked in at build time by build_mapdata.py. The phone can
+   reach neither a tile server nor an elevation API at a mast with no signal,
+   which is the whole reason this survey exists, so the terrain work happened
+   once on a desk and the answers ship inside the file.
+
+   Deliberately carries no coordinates, no registry numbers, no owners and no
+   place names: this file is published. What it holds is range, bearing and
+   physics. `prof` is the ground profile along each path in metres, already
+   carrying the 4/3-earth bulge so a straight line drawn on it IS the line of
+   sight. `tx` is the gateway antenna height above sea level. */
+const MAP = {"tx": 1049.5, "agl": 3.0, "n": 80, "towers": [{"id": "1", "cls": "clear", "verdict": "Clear LOS, full Fresnel zone", "km": 13.49, "brgM": 165.7, "brgT": 179.7, "gnd": 950, "agl": 40.8, "top": 991, "clear": 59.4, "f1": 1.92, "dl": 0.0, "tilt": -0.29, "obs_km": 4.1, "obs_m": 970, "note": "from the original survey; height assumed; co-located with its neighbour", "prof": [1047, 987, 905, 860, 835, 880, 825, 813, 821, 774, 751, 720, 681, 697, 752, 753, 721, 689, 723, 746, 735, 761, 841, 924, 972, 936, 884, 879, 893, 909, 826, 810, 771, 714, 660, 679, 643, 643, 661, 622, 625, 622, 661, 694, 737, 747, 699, 685, 653, 577, 509, 476, 470, 507, 527, 544, 606, 714, 798, 741, 690, 636, 564, 576, 550, 498, 476, 457, 446, 437, 436, 441, 444, 493, 588, 682, 761, 780, 861, 950]}, {"id": "2", "cls": "clear", "verdict": "Clear LOS, full Fresnel zone", "km": 13.5, "brgM": 165.9, "brgT": 179.9, "gnd": 955, "agl": 40.8, "top": 996, "clear": 58.2, "f1": 1.88, "dl": 0.0, "tilt": -0.27, "obs_km": 4.1, "obs_m": 973, "note": "from the original survey", "prof": [1047, 987, 905, 861, 836, 880, 823, 815, 822, 776, 751, 723, 682, 693, 750, 751, 716, 685, 726, 749, 738, 764, 837, 926, 975, 940, 893, 887, 901, 917, 835, 818, 774, 713, 663, 683, 646, 653, 671, 629, 627, 624, 666, 700, 742, 749, 709, 693, 648, 570, 508, 475, 470, 498, 524, 551, 617, 713, 806, 749, 699, 638, 574, 574, 540, 505, 482, 457, 452, 437, 436, 441, 444, 494, 594, 687, 749, 796, 882, 955]}, {"id": "N4", "cls": "clear", "verdict": "Clear LOS, full Fresnel zone", "km": 21.42, "brgM": 129.4, "brgT": 143.4, "gnd": 1555, "agl": 95.4, "top": 1651, "clear": 87.0, "f1": 2.77, "dl": 0.0, "tilt": 1.53, "obs_km": 3.6, "obs_m": 1058, "note": "from the public registry cross-check", "prof": [1047, 925, 874, 839, 884, 824, 916, 903, 834, 877, 859, 863, 948, 1062, 985, 921, 874, 912, 901, 846, 797, 759, 761, 657, 605, 568, 614, 685, 771, 887, 909, 766, 687, 600, 548, 509, 498, 573, 583, 570, 495, 471, 483, 495, 527, 588, 709, 836, 878, 809, 730, 793, 779, 897, 986, 910, 878, 824, 697, 677, 753, 740, 670, 650, 686, 724, 814, 902, 958, 937, 970, 968, 1062, 1209, 1324, 1415, 1476, 1537, 1555, 1555]}, {"id": "13", "cls": "clear", "verdict": "Clear LOS, full Fresnel zone", "km": 36.21, "brgM": 283.6, "brgT": 297.6, "gnd": 1006, "agl": 30.0, "top": 1036, "clear": 80.1, "f1": 1.49, "dl": 0.0, "tilt": -0.14, "obs_km": 22.0, "obs_m": 943, "note": "from the original survey; not confirmed in the registry; height assumed", "prof": [1047, 852, 689, 650, 657, 750, 689, 850, 765, 805, 784, 873, 926, 772, 843, 813, 717, 619, 723, 817, 776, 693, 584, 497, 483, 561, 526, 515, 590, 363, 409, 385, 492, 664, 646, 560, 589, 604, 648, 664, 638, 777, 826, 692, 693, 779, 846, 870, 961, 914, 890, 682, 605, 658, 644, 639, 680, 736, 742, 683, 681, 696, 646, 588, 542, 503, 640, 625, 564, 453, 354, 459, 520, 668, 769, 811, 805, 808, 891, 1006]}, {"id": "N7", "cls": "clear", "verdict": "Clear LOS, full Fresnel zone", "km": 36.32, "brgM": 148.0, "brgT": 162.0, "gnd": 1346, "agl": 45.7, "top": 1392, "clear": 122.1, "f1": 2.61, "dl": 0.0, "tilt": 0.42, "obs_km": 27.7, "obs_m": 1175, "note": "from the public registry cross-check", "prof": [1047, 858, 775, 753, 726, 798, 949, 910, 795, 855, 866, 663, 648, 722, 701, 626, 573, 557, 753, 613, 625, 586, 464, 464, 486, 574, 630, 730, 792, 738, 828, 940, 786, 625, 632, 699, 679, 824, 839, 869, 851, 772, 864, 698, 601, 751, 948, 942, 940, 830, 858, 987, 985, 838, 714, 581, 550, 709, 927, 1084, 1160, 1189, 1004, 873, 745, 896, 1058, 914, 1032, 1086, 992, 873, 795, 723, 679, 720, 784, 944, 1195, 1346]}, {"id": "N2", "cls": "graze", "verdict": "Grazing / Fresnel zone intruded", "km": 17.04, "brgM": 353.2, "brgT": 7.2, "gnd": 786, "agl": 63.0, "top": 849, "clear": 4.7, "f1": 0.26, "dl": 3.0, "tilt": -0.73, "obs_km": 1.0, "obs_m": 1032, "note": "from the public registry cross-check", "prof": [1047, 1023, 979, 995, 1015, 1033, 900, 770, 716, 671, 623, 602, 615, 612, 626, 649, 658, 569, 685, 712, 690, 592, 596, 458, 392, 390, 342, 391, 411, 444, 365, 370, 312, 320, 338, 379, 362, 369, 301, 287, 262, 248, 226, 220, 212, 212, 211, 211, 210, 218, 220, 220, 222, 223, 227, 231, 229, 234, 241, 245, 248, 267, 234, 235, 246, 267, 291, 345, 356, 449, 522, 534, 537, 635, 627, 596, 645, 731, 774, 786]}, {"id": "14", "cls": "graze", "verdict": "Grazing / Fresnel zone intruded", "km": 30.15, "brgM": 319.3, "brgT": 333.3, "gnd": 459, "agl": 35.1, "top": 494, "clear": 1.5, "f1": 0.03, "dl": 5.7, "tilt": -1.16, "obs_km": 19.4, "obs_m": 679, "note": "from the original survey", "prof": [1047, 887, 839, 879, 769, 856, 874, 704, 621, 494, 424, 383, 407, 434, 518, 473, 551, 523, 395, 324, 293, 317, 311, 233, 232, 259, 304, 330, 420, 579, 630, 731, 721, 734, 788, 746, 699, 629, 547, 613, 575, 683, 690, 603, 571, 509, 540, 558, 549, 582, 686, 691, 595, 647, 565, 521, 461, 440, 457, 497, 437, 421, 511, 467, 417, 437, 486, 438, 368, 350, 334, 236, 219, 254, 298, 257, 291, 443, 465, 459]}, {"id": "5", "cls": "blocked", "verdict": "Blocked by terrain", "km": 9.84, "brgM": 41.0, "brgT": 55.0, "gnd": 1029, "agl": 59.4, "top": 1089, "clear": -125.1, "f1": -10.01, "dl": 35.9, "tilt": 0.2, "obs_km": 0.5, "obs_m": 1176, "note": "from the original survey", "prof": [1047, 1086, 1135, 1165, 1182, 1176, 1113, 1055, 1018, 978, 988, 991, 978, 995, 974, 973, 914, 854, 831, 834, 899, 969, 949, 849, 793, 755, 728, 741, 734, 710, 807, 824, 832, 797, 724, 688, 746, 817, 801, 722, 697, 698, 762, 753, 731, 789, 830, 903, 966, 976, 977, 956, 897, 830, 772, 741, 739, 678, 739, 755, 720, 689, 795, 859, 879, 849, 795, 796, 817, 792, 769, 791, 848, 874, 902, 911, 954, 1007, 1033, 1029]}, {"id": "N1", "cls": "blocked", "verdict": "Blocked by terrain", "km": 11.03, "brgM": 102.3, "brgT": 116.3, "gnd": 785, "agl": 61.9, "top": 847, "clear": -175.2, "f1": -9.04, "dl": 35.0, "tilt": -1.09, "obs_km": 9.8, "obs_m": 1045, "note": "from the public registry cross-check", "prof": [1047, 1003, 954, 984, 959, 954, 1012, 1009, 982, 992, 984, 937, 872, 813, 834, 859, 834, 812, 792, 720, 734, 779, 890, 918, 953, 952, 899, 934, 922, 874, 785, 789, 801, 806, 790, 798, 782, 760, 718, 691, 657, 692, 735, 795, 824, 796, 815, 840, 886, 966, 1089, 1112, 1095, 1075, 983, 980, 1010, 1026, 1022, 958, 908, 897, 836, 775, 809, 873, 903, 894, 906, 982, 1046, 1000, 929, 880, 858, 815, 777, 762, 747, 785]}, {"id": "16", "cls": "blocked", "verdict": "Blocked by terrain", "km": 12.7, "brgM": 354.8, "brgT": 8.8, "gnd": 291, "agl": 30.0, "top": 321, "clear": -56.5, "f1": -3.19, "dl": 25.9, "tilt": -3.32, "obs_km": 1.0, "obs_m": 1047, "note": "from the original survey; not confirmed in the registry; height assumed", "prof": [1047, 1035, 996, 956, 981, 1025, 1047, 986, 927, 844, 779, 719, 687, 675, 627, 585, 569, 564, 593, 578, 583, 629, 576, 565, 616, 657, 667, 605, 585, 521, 522, 462, 406, 317, 329, 359, 414, 491, 503, 492, 415, 416, 367, 340, 329, 354, 362, 366, 364, 345, 334, 361, 361, 341, 322, 297, 266, 250, 238, 221, 210, 211, 208, 208, 208, 208, 204, 210, 214, 214, 213, 214, 216, 217, 222, 222, 223, 235, 270, 291]}, {"id": "7", "cls": "blocked", "verdict": "Blocked by terrain", "km": 12.73, "brgM": 9.3, "brgT": 23.3, "gnd": 345, "agl": 33.5, "top": 379, "clear": -161.6, "f1": -9.4, "dl": 35.3, "tilt": -3.06, "obs_km": 1.0, "obs_m": 1160, "note": "from the original survey", "prof": [1047, 1055, 1058, 1045, 1064, 1152, 1161, 1076, 1046, 982, 887, 850, 770, 777, 779, 735, 707, 731, 723, 731, 743, 704, 642, 591, 525, 555, 584, 639, 681, 663, 551, 518, 507, 592, 672, 705, 709, 674, 580, 561, 569, 527, 503, 469, 442, 419, 359, 344, 381, 349, 302, 290, 281, 299, 309, 338, 312, 337, 333, 279, 227, 228, 249, 263, 270, 289, 322, 291, 260, 226, 202, 208, 209, 223, 226, 220, 234, 286, 327, 345]}, {"id": "3", "cls": "blocked", "verdict": "Blocked by terrain", "km": 12.94, "brgM": 110.1, "brgT": 124.1, "gnd": 541, "agl": 79.2, "top": 620, "clear": -236.1, "f1": -7.2, "dl": 33.0, "tilt": -1.94, "obs_km": 6.8, "obs_m": 1057, "note": "from the original survey", "prof": [1047, 989, 945, 957, 925, 945, 963, 947, 936, 964, 961, 883, 884, 920, 893, 814, 825, 821, 953, 996, 947, 878, 791, 741, 714, 721, 753, 764, 738, 720, 661, 660, 648, 633, 642, 645, 680, 764, 850, 878, 915, 1023, 1059, 993, 931, 928, 968, 873, 795, 752, 697, 661, 666, 705, 672, 640, 705, 755, 816, 748, 671, 649, 702, 789, 821, 834, 762, 757, 742, 720, 684, 609, 566, 523, 493, 482, 480, 480, 482, 541]}, {"id": "4", "cls": "blocked", "verdict": "Blocked by terrain", "km": 13.14, "brgM": 56.2, "brgT": 70.2, "gnd": 467, "agl": 76.2, "top": 543, "clear": -101.0, "f1": -7.35, "dl": 33.2, "tilt": -2.25, "obs_km": 0.6, "obs_m": 1127, "note": "from the original survey", "prof": [1047, 1064, 1105, 1128, 1090, 1005, 898, 845, 785, 802, 777, 789, 750, 758, 709, 736, 794, 819, 744, 675, 729, 733, 714, 715, 682, 607, 577, 618, 671, 658, 752, 729, 688, 738, 759, 769, 789, 817, 792, 730, 721, 750, 759, 757, 744, 735, 782, 804, 806, 807, 753, 728, 728, 712, 714, 625, 647, 659, 647, 563, 485, 378, 424, 408, 390, 338, 364, 442, 457, 462, 499, 527, 552, 511, 420, 372, 328, 352, 439, 467]}, {"id": "6", "cls": "blocked", "verdict": "Blocked by terrain", "km": 13.68, "brgM": 23.5, "brgT": 37.5, "gnd": 292, "agl": 25.9, "top": 318, "clear": -197.1, "f1": -11.81, "dl": 37.3, "tilt": -3.11, "obs_km": 0.9, "obs_m": 1198, "note": "from the original survey", "prof": [1047, 1096, 1116, 1140, 1168, 1199, 1192, 1199, 1164, 1103, 1057, 1056, 1066, 1062, 1070, 1020, 939, 859, 812, 734, 761, 782, 842, 839, 892, 906, 844, 723, 673, 636, 639, 604, 618, 609, 511, 566, 609, 616, 521, 444, 479, 509, 580, 609, 649, 712, 639, 596, 577, 553, 530, 541, 510, 443, 334, 310, 303, 291, 294, 293, 282, 276, 283, 292, 325, 337, 298, 288, 268, 245, 234, 230, 225, 221, 220, 211, 211, 211, 244, 292]}, {"id": "15", "cls": "blocked", "verdict": "Blocked by terrain", "km": 15.79, "brgM": 162.0, "brgT": 176.0, "gnd": 502, "agl": 78.3, "top": 580, "clear": -40.1, "f1": -1.53, "dl": 19.7, "tilt": -1.75, "obs_km": 13.3, "obs_m": 692, "note": "from the original survey", "prof": [1047, 975, 885, 831, 876, 859, 777, 779, 729, 712, 697, 729, 792, 810, 785, 752, 730, 756, 812, 900, 869, 828, 774, 705, 736, 727, 719, 650, 639, 606, 575, 565, 561, 557, 555, 552, 599, 649, 616, 627, 574, 528, 489, 479, 527, 598, 698, 788, 817, 755, 611, 617, 561, 521, 462, 445, 444, 441, 441, 449, 475, 474, 542, 481, 502, 535, 644, 694, 648, 645, 576, 531, 518, 515, 497, 491, 512, 568, 574, 502]}, {"id": "N3", "cls": "blocked", "verdict": "Blocked by terrain", "km": 18.14, "brgM": 169.8, "brgT": 183.8, "gnd": 501, "agl": 39.3, "top": 540, "clear": -176.1, "f1": -5.89, "dl": 31.3, "tilt": -1.67, "obs_km": 14.9, "obs_m": 806, "note": "from the public registry cross-check", "prof": [1047, 960, 911, 900, 874, 827, 859, 765, 766, 727, 669, 668, 708, 781, 833, 810, 837, 955, 987, 925, 939, 946, 895, 843, 830, 838, 855, 785, 763, 736, 753, 692, 641, 613, 570, 524, 509, 497, 481, 472, 467, 498, 597, 547, 629, 652, 708, 735, 770, 732, 653, 545, 486, 447, 437, 438, 494, 548, 567, 574, 616, 659, 686, 689, 798, 808, 732, 616, 566, 517, 444, 461, 466, 477, 439, 414, 397, 403, 453, 501]}, {"id": "8", "cls": "blocked", "verdict": "Blocked by terrain", "km": 19.41, "brgM": 3.2, "brgT": 17.2, "gnd": 615, "agl": 60.6, "top": 676, "clear": -81.0, "f1": -4.61, "dl": 29.1, "tilt": -1.17, "obs_km": 1.0, "obs_m": 1111, "note": "from the original survey; several registrations at one site", "prof": [1047, 1039, 1019, 1098, 1112, 1013, 920, 781, 727, 706, 688, 642, 632, 625, 601, 567, 509, 438, 480, 469, 420, 532, 613, 642, 620, 548, 459, 351, 315, 292, 285, 273, 283, 358, 385, 367, 372, 337, 247, 284, 238, 226, 211, 207, 256, 326, 400, 410, 399, 347, 355, 316, 259, 200, 202, 215, 227, 229, 224, 212, 208, 205, 204, 202, 200, 198, 194, 194, 196, 194, 203, 204, 215, 306, 370, 400, 391, 470, 548, 615]}, {"id": "9", "cls": "blocked", "verdict": "Blocked by terrain", "km": 20.99, "brgM": 6.2, "brgT": 20.2, "gnd": 298, "agl": 19.2, "top": 317, "clear": -121.6, "f1": -7.0, "dl": 32.8, "tilt": -2.07, "obs_km": 0.9, "obs_m": 1137, "note": "from the original survey", "prof": [1047, 1044, 1059, 1138, 1090, 1012, 893, 779, 721, 744, 694, 646, 701, 700, 632, 484, 532, 584, 564, 487, 546, 682, 612, 498, 505, 486, 430, 328, 302, 292, 338, 345, 394, 357, 309, 330, 256, 239, 241, 204, 221, 244, 205, 204, 205, 207, 204, 205, 203, 204, 268, 277, 264, 258, 242, 238, 232, 236, 288, 302, 268, 216, 205, 195, 193, 193, 192, 191, 191, 196, 193, 198, 191, 204, 228, 180, 178, 225, 228, 298]}, {"id": "12", "cls": "blocked", "verdict": "Blocked by terrain", "km": 27.27, "brgM": 338.0, "brgT": 352.0, "gnd": 320, "agl": 38.1, "top": 358, "clear": -150.3, "f1": -3.16, "dl": 25.8, "tilt": -1.54, "obs_km": 14.7, "obs_m": 817, "note": "from the original survey", "prof": [1047, 939, 898, 920, 893, 832, 849, 883, 848, 826, 876, 726, 706, 718, 672, 474, 508, 493, 434, 388, 291, 254, 247, 222, 222, 222, 224, 237, 271, 271, 372, 415, 427, 441, 439, 461, 486, 572, 693, 714, 663, 755, 828, 765, 760, 738, 758, 774, 777, 698, 664, 594, 523, 454, 389, 314, 276, 264, 272, 242, 244, 278, 324, 332, 376, 426, 449, 352, 281, 207, 317, 270, 245, 376, 332, 337, 388, 326, 280, 320]}, {"id": "10", "cls": "blocked", "verdict": "Blocked by terrain", "km": 28.76, "brgM": 347.7, "brgT": 1.7, "gnd": 396, "agl": 65.5, "top": 462, "clear": -59.0, "f1": -1.24, "dl": 18.0, "tilt": -1.27, "obs_km": 17.8, "obs_m": 734, "note": "from the original survey", "prof": [1047, 968, 986, 936, 804, 714, 709, 659, 729, 733, 758, 812, 727, 609, 544, 565, 488, 357, 275, 302, 380, 351, 261, 236, 232, 229, 220, 221, 232, 251, 301, 345, 375, 460, 401, 303, 315, 452, 587, 547, 465, 490, 608, 669, 667, 703, 702, 655, 723, 745, 704, 617, 586, 582, 468, 388, 315, 287, 295, 354, 385, 338, 398, 366, 311, 285, 231, 258, 312, 336, 247, 186, 194, 171, 172, 182, 183, 193, 269, 396]}, {"id": "11", "cls": "blocked", "verdict": "Blocked by terrain", "km": 32.99, "brgM": 348.1, "brgT": 2.1, "gnd": 194, "agl": 30.0, "top": 224, "clear": -152.6, "f1": -2.92, "dl": 25.1, "tilt": -1.54, "obs_km": 17.6, "obs_m": 746, "note": "from the original survey; not confirmed in the registry; height assumed", "prof": [1047, 969, 988, 864, 755, 709, 704, 723, 717, 785, 826, 624, 495, 566, 479, 288, 274, 357, 369, 267, 240, 233, 222, 224, 231, 245, 291, 325, 367, 441, 395, 314, 403, 574, 586, 435, 427, 644, 660, 700, 716, 704, 762, 724, 675, 635, 597, 501, 389, 344, 333, 345, 422, 404, 366, 310, 266, 252, 204, 266, 335, 296, 238, 177, 176, 185, 192, 201, 252, 384, 346, 234, 216, 262, 203, 170, 171, 171, 187, 194]}, {"id": "N5", "cls": "blocked", "verdict": "Blocked by terrain", "km": 33.13, "brgM": 335.3, "brgT": 349.3, "gnd": 172, "agl": 108.5, "top": 280, "clear": -193.4, "f1": -3.68, "dl": 27.2, "tilt": -1.44, "obs_km": 16.3, "obs_m": 848, "note": "from the public registry cross-check", "prof": [1047, 925, 920, 914, 872, 904, 850, 732, 834, 733, 654, 639, 599, 495, 435, 414, 394, 312, 247, 225, 224, 230, 258, 300, 285, 410, 473, 450, 481, 580, 649, 676, 713, 835, 902, 887, 870, 868, 866, 864, 752, 714, 738, 640, 584, 506, 378, 366, 358, 418, 387, 318, 337, 252, 295, 351, 282, 253, 356, 398, 364, 387, 294, 321, 365, 330, 205, 225, 229, 214, 200, 188, 177, 201, 173, 181, 189, 207, 169, 172]}, {"id": "N6", "cls": "blocked", "verdict": "Blocked by terrain", "km": 34.28, "brgM": 35.6, "brgT": 49.6, "gnd": 427, "agl": 58.5, "top": 486, "clear": -145.9, "f1": -11.2, "dl": 36.9, "tilt": -1.06, "obs_km": 0.5, "obs_m": 1186, "note": "from the public registry cross-check", "prof": [1047, 1187, 1102, 1073, 1052, 962, 1002, 914, 885, 875, 861, 907, 928, 926, 993, 857, 867, 895, 1054, 941, 856, 793, 767, 561, 542, 548, 406, 284, 364, 363, 296, 277, 307, 325, 255, 262, 268, 270, 282, 289, 270, 282, 292, 277, 273, 262, 253, 249, 249, 249, 263, 278, 302, 410, 458, 525, 475, 389, 353, 377, 347, 359, 394, 391, 413, 464, 565, 521, 510, 582, 477, 411, 381, 355, 333, 387, 406, 426, 376, 427]}]};
+const LAMBDA_M = 299.792458 / 900;     // metres, the band these links use
+
+// The dashed guides on the Survey plot are exactly the clear-LOS paths, so
+// they are derived here rather than written down twice and allowed to drift.
+const PREDICTED = MAP.towers.filter(t=>t.cls==="clear")
+  .map(t=>({m:t.brgM, label:`Tower ${t.id}, ${t.km} km`}));
 const CHECKS = [
   ["Before the trip","Router: SIM fitted with power off"],
   ["Before the trip","Router: admin password set and written down"],
@@ -733,6 +817,254 @@ function drawPolar(){
           <span class="dot" style="background:transparent;
             box-shadow:inset 0 0 0 2px var(--ink-3)"></span>Earlier survey (hollow)</span>`
       : "");
+}
+
+/* ============================ map ============================ */
+let selTower = null;
+
+const LOSCOL = {clear:"var(--q-excellent)", graze:"var(--q-usable)",
+                blocked:"var(--ink-3)"};
+const LOSNAME = {clear:"Clear", graze:"Grazing", blocked:"Blocked"};
+
+function inBeam(t, deg){
+  return Math.abs(((t.brgM - deg + 540) % 360) - 180) <= HALF_BEAM;
+}
+
+function drawPlan(){
+  const cx=200, cy=215, R=137, KM=40;
+  const el = $("#plan"); if(!el) return;
+  const P=[], TOP=[];
+  const ang = m => (m-90)*Math.PI/180;
+  const xy = (m,r) => [cx+Math.cos(ang(m))*r, cy+Math.sin(ang(m))*r];
+
+  // range rings
+  [10,20,30,40].forEach(km=>{
+    const r = km/KM*R;
+    P.push(`<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="none"
+      stroke="var(--grid)" stroke-width="1"/>`);
+    // On the 15 deg diagonal: the vertical spoke already carries the needle.
+    const [lx,ly] = xy(15, r);
+    TOP.push(`<text x="${lx.toFixed(1)}" y="${(ly+3).toFixed(1)}" text-anchor="middle"
+      font-size="9" fill="var(--ink-3)" font-family="var(--font)"
+      stroke="var(--surface)" stroke-width="3" paint-order="stroke"
+      stroke-linejoin="round">${km}</text>`);
+  });
+  // spokes and cardinals
+  for(let d=0; d<360; d+=30){
+    const [x,y]=xy(d,R);
+    P.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"
+      stroke="var(--grid)" stroke-width="1"/>`);
+    const [lx,ly]=xy(d,R+22), big = d%90===0;
+    P.push(`<text x="${lx.toFixed(1)}" y="${(ly+4).toFixed(1)}" text-anchor="middle"
+      font-size="${big?12:9.5}" font-weight="${big?"700":"500"}"
+      fill="${big?"var(--ink-2)":"var(--ink-3)"}" font-family="var(--font)"
+      >${big?["N","E","S","W"][d/90]:d}</text>`);
+  }
+
+  // the beam, where the antenna is pointed right now
+  const [bx0,by0]=xy(S.bearing-HALF_BEAM,R), [bx1,by1]=xy(S.bearing+HALF_BEAM,R);
+  P.push(`<path d="M ${cx} ${cy} L ${bx0.toFixed(1)} ${by0.toFixed(1)}
+    A ${R} ${R} 0 0 1 ${bx1.toFixed(1)} ${by1.toFixed(1)} Z"
+    fill="var(--accent)" opacity=".09"/>`);
+
+  // survey readings sit outside the rim: they have a bearing but no distance,
+  // so putting them on the map proper would invent one.
+  S.readings.forEach(r=>{
+    const [x0,y0]=xy(r.bearing,R+4), [x1,y1]=xy(r.bearing,R+11);
+    P.push(`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}"
+      x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="${band(r.rsrp).c}"
+      stroke-width="3" stroke-linecap="round" opacity=".9"/>`);
+  });
+
+  // towers, blocked first so a clear one is never buried under one
+  const order = MAP.towers.slice().sort((a,b)=>
+    (a.cls==="blocked"?0:1) - (b.cls==="blocked"?0:1));
+  order.forEach(t=>{
+    const [x,y]=xy(t.brgM, t.km/KM*R);
+    const on = selTower===t.id;
+    if(t.cls==="blocked"){
+      P.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="none"
+        stroke="${on?"var(--ink)":"var(--ink-3)"}" stroke-width="${on?2.4:1.5}"
+        opacity="${on?1:.65}"/>`);
+    }else{
+      P.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5"
+        fill="${LOSCOL[t.cls]}" stroke="${on?"var(--ink)":"var(--surface)"}"
+        stroke-width="${on?2.5:2}"/>`);
+      TOP.push(`<text x="${(x+10).toFixed(1)}" y="${(y+4).toFixed(1)}" font-size="10.5"
+        font-weight="700" fill="var(--ink-2)" font-family="var(--font)"
+        stroke="var(--surface)" stroke-width="3" paint-order="stroke"
+        stroke-linejoin="round">${t.id}</text>`);
+    }
+  });
+
+  // gateway, and the direction the antenna faces
+  const [nx,ny]=xy(S.bearing,R);
+  P.push(`<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}"
+    stroke="var(--ink)" stroke-width="2" stroke-linecap="round" opacity=".7"/>`);
+  P.push(`<circle cx="${cx}" cy="${cy}" r="5" fill="var(--ink)"/>`);
+  TOP.push(`<text x="${cx}" y="${cy+20}" text-anchor="middle" font-size="10"
+    font-weight="650" fill="var(--ink-2)" font-family="var(--font)"
+    stroke="var(--surface)" stroke-width="3" paint-order="stroke"
+    stroke-linejoin="round">Gateway</text>`);
+
+  P.unshift(`<text x="${cx}" y="22" text-anchor="middle" font-size="12.5"
+    font-weight="650" fill="var(--ink)" font-family="var(--font)"
+    >Towers around the gateway (magnetic)</text>`);
+  P.unshift(`<text x="${cx}" y="38" text-anchor="middle" font-size="10.5"
+    fill="var(--ink-3)" font-family="var(--font)"
+    >Rings every 10 km &middot; ticks outside the rim are your readings</text>`);
+
+  el.innerHTML = P.concat(TOP).join("");
+
+  $("#planleg").innerHTML =
+    ["clear","graze","blocked"].map(k=>
+      `<span class="chip" style="background:var(--surface-2)">
+        <span class="losdot los-${k}"></span>${LOSNAME[k]}</span>`).join("")
+    + `<span class="chip" style="background:var(--surface-2)">
+        <span class="dot" style="background:var(--accent);opacity:.45"></span>
+        Antenna beam (${BEAM_DEG}&deg;)</span>`
+    + (S.readings.length ? `<span class="chip" style="background:var(--surface-2)">
+        <span class="dot" style="background:var(--ink-3)"></span>Your readings
+        (rim ticks)</span>` : "");
+}
+
+/* A profile is the honest way to answer "why is that one blocked?". The stored
+   heights already carry the earth-curvature bulge, so the line of sight is a
+   straight line and the ground either crosses it or does not. */
+function drawProfile(t){
+  // Taller than it looks it needs to be: at 360px the whole thing renders about
+  // 175px high, and the ground is the point of the drawing.
+  const W=400, H=214, L=44, Rr=10, T=24, B=26;
+  const n=t.prof.length, D=t.km*1000;
+  const tx=MAP.tx, rx=t.top;
+  const losAt = i => tx + (rx-tx)*(i/(n-1));
+  const f1At = i => {
+    const d1=D*i/(n-1), d2=D-d1;
+    return (d1<=0||d2<=0) ? 0 : Math.sqrt(LAMBDA_M*d1*d2/D);
+  };
+  let lo=Math.min(t.gnd, ...t.prof), hi=Math.max(tx, rx, ...t.prof);
+  for(let i=0;i<n;i++) lo=Math.min(lo, losAt(i)-f1At(i));
+  const pad=(hi-lo)*0.12 || 10; lo-=pad; hi+=pad;
+  const X = i => L + (W-L-Rr)*i/(n-1);
+  const Xk = km => L + (W-L-Rr)*(km/t.km);
+  const Y = m => T + (H-T-B)*(1-(m-lo)/(hi-lo));
+  const P=[];
+
+  // elevation gridlines
+  const step = (hi-lo)>1200 ? 500 : (hi-lo)>500 ? 200 : 100;
+  for(let m=Math.ceil(lo/step)*step; m<hi; m+=step){
+    P.push(`<line x1="${L}" y1="${Y(m).toFixed(1)}" x2="${W-Rr}" y2="${Y(m).toFixed(1)}"
+      stroke="var(--grid)" stroke-width="1"/>
+      <text x="${L-5}" y="${(Y(m)+3.5).toFixed(1)}" text-anchor="end" font-size="9"
+      fill="var(--ink-3)" font-family="var(--font)">${m}</text>`);
+  }
+
+  // ground
+  const gpts = t.prof.map((m,i)=>`${X(i).toFixed(1)},${Y(m).toFixed(1)}`).join(" ");
+  P.push(`<polygon points="${L},${Y(lo).toFixed(1)} ${gpts} ${W-Rr},${Y(lo).toFixed(1)}"
+    fill="var(--ink-3)" opacity=".22"/>`);
+  P.push(`<polyline points="${gpts}" fill="none" stroke="var(--ink-3)"
+    stroke-width="1.4" stroke-linejoin="round"/>`);
+
+  // first Fresnel zone, lower edge
+  const fpts=[]; for(let i=0;i<n;i++) fpts.push(`${X(i).toFixed(1)},${Y(losAt(i)-f1At(i)).toFixed(1)}`);
+  P.push(`<polyline points="${fpts.join(" ")}" fill="none" stroke="${LOSCOL[t.cls]}"
+    stroke-width="1.2" stroke-dasharray="4 3" opacity=".75"/>`);
+
+  // line of sight
+  P.push(`<line x1="${X(0).toFixed(1)}" y1="${Y(tx).toFixed(1)}"
+    x2="${X(n-1).toFixed(1)}" y2="${Y(rx).toFixed(1)}" stroke="${LOSCOL[t.cls]}"
+    stroke-width="2.2" stroke-linecap="round"/>`);
+
+  // the masts at each end
+  P.push(`<line x1="${X(0).toFixed(1)}" y1="${Y(t.prof[0]).toFixed(1)}"
+    x2="${X(0).toFixed(1)}" y2="${Y(tx).toFixed(1)}" stroke="var(--ink)" stroke-width="2"/>`);
+  P.push(`<line x1="${X(n-1).toFixed(1)}" y1="${Y(t.gnd).toFixed(1)}"
+    x2="${X(n-1).toFixed(1)}" y2="${Y(rx).toFixed(1)}" stroke="var(--ink)" stroke-width="2"/>`);
+
+  // the point that decides the verdict
+  const ox=Xk(t.obs_km), oy=Y(t.obs_m);
+  P.push(`<line x1="${ox.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${ox.toFixed(1)}"
+    y2="${(Y(lo)).toFixed(1)}" stroke="${LOSCOL[t.cls]}" stroke-width="1"
+    stroke-dasharray="2 3" opacity=".7"/>`);
+  P.push(`<circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="4"
+    fill="${LOSCOL[t.cls]}" stroke="var(--surface)" stroke-width="2"/>`);
+  P.push(`<text x="${ox.toFixed(1)}" y="${(H-9)}" text-anchor="middle" font-size="9"
+    fill="var(--ink-3)" font-family="var(--font)">${t.obs_km} km</text>`);
+
+  if(ox > L+46)
+    P.push(`<text x="${L}" y="${H-9}" font-size="9" fill="var(--ink-3)"
+      font-family="var(--font)">Gateway</text>`);
+  if(ox < W-Rr-46)
+    P.push(`<text x="${W-Rr}" y="${H-9}" text-anchor="end" font-size="9"
+      fill="var(--ink-3)" font-family="var(--font)">${t.km} km</text>`);
+  P.push(`<text x="${L}" y="13" font-size="10" fill="var(--ink-3)"
+    font-family="var(--font)">Height above sea level, metres &middot; 4/3 earth</text>`);
+
+  return `<svg id="tprof" viewBox="0 0 ${W} ${H}" role="img" aria-label="Terrain
+    profile from the gateway to tower ${t.id}. ${t.verdict}."
+    >${P.join("")}</svg>`;
+}
+
+function renderMap(){
+  if(!$("#mapsum")) return;
+  const n = c => MAP.towers.filter(t=>t.cls===c).length;
+  $("#mapsum").innerHTML = ["clear","graze","blocked"].map(c=>
+    `<div class="tile"><div class="k"><span class="losdot los-${c}"
+      style="display:inline-block;vertical-align:-1px;margin-right:5px"></span>
+      ${LOSNAME[c]}</div>
+      <div class="v">${n(c)}</div>
+      <div class="u">${c==="clear" ? "worth aiming at"
+        : c==="graze" ? "may work, may fade" : "terrain in the way"}</div></div>`
+    ).join("");
+
+  drawPlan();
+
+  const hit = MAP.towers.filter(t=>inBeam(t,S.bearing));
+  $("#towerlist").innerHTML = MAP.towers.map(t=>
+    `<button class="trow" data-id="${t.id}" aria-pressed="${selTower===t.id}">
+      <span class="losdot los-${t.cls}"></span>
+      <span class="tid">${t.id}</span>
+      <span class="tkm">${t.km} km</span>
+      ${inBeam(t,S.bearing)?`<span class="chip" style="background:var(--surface-2);
+        font-size:10.5px;padding:2px 7px">in beam</span>`:""}
+      <span class="tbr">${t.brgM.toFixed(0)}&deg;</span></button>`).join("");
+
+  const t = MAP.towers.find(x=>x.id===selTower);
+  if(!t){
+    $("#towerdetail").innerHTML = `<h2>Terrain profile</h2>
+      <div class="empty">Pick a tower above to see the ground between it and the
+        gateway.</div>
+      ${hit.length?`<p class="hint">At ${S.bearing}&deg; the beam currently covers
+        ${hit.map(x=>x.id).join(", ")}.</p>`
+        :`<p class="hint">No tower falls inside the beam at ${S.bearing}&deg;.</p>`}`;
+    return;
+  }
+  const margin = t.cls==="blocked"
+    ? `The ridge stands <b>${Math.abs(t.clear).toFixed(0)} m above</b> the line of
+       sight, costing about <b>${t.dl.toFixed(0)} dB</b> as the signal bends over it.`
+    : `The line of sight clears the ground by <b>${t.clear.toFixed(0)} m</b>, which is
+       ${t.f1.toFixed(2)}&times; the first Fresnel zone${t.f1>=1?" &mdash; a full zone"
+       :" &mdash; less than the full zone"}.`;
+  $("#towerdetail").innerHTML = `<h2>Tower ${t.id}</h2>
+    <p class="hint" style="margin-top:0">
+      <span class="chip" style="background:var(--surface-2)">
+        <span class="losdot los-${t.cls}"></span>${t.verdict}</span></p>
+    ${drawProfile(t)}
+    <div class="tiles" style="margin-top:12px">
+      <div class="tile"><div class="k">Aim</div><div class="v">${t.brgM.toFixed(0)}&deg;</div>
+        <div class="u">magnetic &middot; ${t.brgT.toFixed(0)}&deg; true</div></div>
+      <div class="tile"><div class="k">Range</div><div class="v">${t.km}</div>
+        <div class="u">km &middot; ${t.tilt>0?"+":""}${t.tilt.toFixed(1)}&deg; tilt</div></div>
+    </div>
+    <div class="note${t.cls==="clear"?"":" warnbox"}" style="margin-bottom:0">
+      ${margin} The controlling point is <b>${t.obs_km} km</b> out at
+      <b>${t.obs_m} m</b>. Tower top sits at ${t.top} m, ${t.agl} m above its own
+      ground.</div>
+    <p class="hint">${t.note.charAt(0).toUpperCase()+t.note.slice(1)}.
+      ${inBeam(t,S.bearing)
+        ? `It is inside the beam at the bearing you have set.`
+        : `It is outside the beam at ${S.bearing}&deg;; aim ${t.brgM.toFixed(0)}&deg; to cover it.`}</p>`;
 }
 
 /* ============================ analysis ============================ */
@@ -1059,7 +1391,7 @@ function refresh(){
   if(has){
     t.innerHTML = table(false, true).replace(/^<div class="tw"><table>/,"").replace(/<\/table><\/div>$/,"");
   }
-  drawPolar(); renderResult(); $("#rawout").value=json();
+  drawPolar(); renderMap(); renderResult(); $("#rawout").value=json();
 }
 
 function init(){
@@ -1204,6 +1536,14 @@ function init(){
   $("#x-copycsv").addEventListener("click",()=>copy(csv(),"CSV"));
   armConfirm("#x-clear","Tap again to delete everything",()=>{
     S.readings=[]; save(); refresh(); say("All readings deleted.");
+  });
+
+  $("#towerlist").addEventListener("click", e=>{
+    const b = e.target.closest(".trow"); if(!b) return;
+    selTower = (selTower === b.dataset.id) ? null : b.dataset.id;
+    renderMap();
+    const d = $("#towerdetail");
+    if(selTower && d) d.scrollIntoView({block:"nearest", behavior:"smooth"});
   });
 
   $$("#tabs button").forEach(b=>b.addEventListener("click",()=>{
