@@ -184,6 +184,19 @@ tr.prior td{opacity:.55}
 .del.armed{background:var(--q-poor);color:#fff;font-size:13px;font-weight:600;
   padding:0 10px}
 .tw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
+/* An iPhone 12 mini is 360px wide, not 375, and the delete column was landing
+   just past the edge. The type and the padding each come down a notch instead
+   of another column being cut: Quality stays spelled out, because a colour on
+   its own is not a reading anyone can act on. */
+@media (max-width:420px){
+  .tw table{font-size:12px}
+  .tw th, .tw td{padding-left:4px!important;padding-right:4px!important}
+  .tw th{letter-spacing:.03em}
+  .tw .chip{padding:2px 7px;gap:5px;font-size:11px}
+  .tw .dot{width:8px;height:8px}
+  .tw td .dot[style]{margin-right:3px!important}
+  .delcell{padding-left:0!important;padding-right:2px!important}
+}
 @media (max-width:520px){
   /* RSRQ, Band and Pol stay in the export and in the printed sheet; on a phone
      the five that decide the aim come first and nothing is cut off. */
@@ -645,6 +658,20 @@ function drawPolar(){
         stroke-width="2" opacity=".55" stroke-linejoin="round"/>`);
     }
   });
+  // Carrier is already the mark's shape and RSRP its colour, so polarization
+  // gets a slot across the mark at the angle the elements run - the same
+  // picture as the buttons on the Survey tab. Drawn only when the survey holds
+  // more than one polarization; with one there is nothing to tell apart.
+  const RP = refPol();
+  const odd = r => polsPresent().length > 1 && r.pol !== RP;
+  const polTick = (x,y,r,col) => {
+    if(!odd(r)) return "";
+    const a = (r.pol==="V" ? 90 : r.pol==="+45" ? 45 : 135) * Math.PI/180;
+    const dx=(Math.cos(a)*3.4), dy=(-Math.sin(a)*3.4);
+    return `<line x1="${(x-dx).toFixed(1)}" y1="${(y-dy).toFixed(1)}"
+      x2="${(x+dx).toFixed(1)}" y2="${(y+dy).toFixed(1)}" stroke="${col}"
+      stroke-width="2" stroke-linecap="round"/>`;
+  };
   S.readings.forEach(r=>{
     const rad = r.rsrp===null ? 9 : 10+norm(r.rsrp)*(R-10);
     const [x,y]=xy(r.bearing,rad);
@@ -656,13 +683,18 @@ function drawPolar(){
             rx="2" fill="none" stroke="${b.c}" stroke-width="2" opacity=".8"/>`
         : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="none"
             stroke="${b.c}" stroke-width="2" opacity=".8"/>`);
+      P.push(polTick(x,y,r,b.c));
       return;
     }
+    // The ring doubles as the 2px gap against an overlapping mark, so making it
+    // dark costs nothing and says "this one is not the swept polarization".
+    const ring = odd(r) ? "var(--ink)" : "var(--surface)";
     P.push(sq
       ? `<rect x="${(x-5).toFixed(1)}" y="${(y-5).toFixed(1)}" width="10" height="10"
-          rx="2" fill="${b.c}" stroke="var(--surface)" stroke-width="2"/>`
+          rx="2" fill="${b.c}" stroke="${ring}" stroke-width="2"/>`
       : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="${b.c}"
-          stroke="var(--surface)" stroke-width="2"/>`);
+          stroke="${ring}" stroke-width="2"/>`);
+    P.push(polTick(x,y,r,"var(--surface)"));
   });
 
   // current bearing needle
@@ -691,6 +723,11 @@ function drawPolar(){
       <span class="dot" style="background:var(--carrier-a)"></span>T&#8209;Mobile (circle)</span>
       <span class="chip" style="background:var(--surface-2)">
       <span class="dot" style="background:var(--carrier-b)"></span>AT&amp;T (square)</span>`
+    + (polsPresent().length > 1
+      ? `<span class="chip" style="background:var(--surface-2)">
+          <span class="dot" style="background:var(--ink-3);
+            box-shadow:0 0 0 2px var(--ink)"></span>Not ${polName(refPol())}</span>`
+      : "")
     + (S.readings.some(r=>r.prior)
       ? `<span class="chip" style="background:var(--surface-2)">
           <span class="dot" style="background:transparent;
@@ -699,12 +736,39 @@ function drawPolar(){
 }
 
 /* ============================ analysis ============================ */
-function usable(r){
+function baseUsable(r){
   // `prior` marks readings imported as an earlier survey. They are drawn for
   // comparison but never steer the recommendation: a year-old measurement is
   // not evidence about where to point the antenna today.
   return !r.prior && r.rsrp!==null && r.sinr!==null && r.sinr>=0;
 }
+/* A survey is swept in ONE polarization, and a slant is tried only after the
+   best bearing is found. Scoring a slant reading at one bearing against a
+   vertical reading at another would pick a bearing on evidence that stops
+   holding the moment the antenna is clamped, so the bearing maths runs in a
+   single reference polarization: whichever has the most usable readings, with
+   vertical winning a tie. Polarization is then a separate question, answered
+   at the chosen bearing on the Result tab. */
+let _refPol = null;                    // cleared at the top of every refresh()
+function refPol(){
+  if(_refPol !== null) return _refPol;
+  const n = {};
+  S.readings.forEach(r=>{ if(baseUsable(r)) n[r.pol] = (n[r.pol]||0)+1; });
+  const keys = Object.keys(n);
+  if(!keys.length) return _refPol = S.pol;
+  let top = keys[0];
+  keys.forEach(k=>{ if(n[k]>n[top] || (n[k]===n[top] && k==="V")) top = k; });
+  return _refPol = top;
+}
+function polName(p){ return p==="V" ? "vertical" : p.replace("-","\u2212")+"\u00b0 slant"; }
+function polsPresent(){
+  // Every polarization that appears in the readings, no-signal ones included,
+  // so the marks on the plot and the chips in the legend never disagree.
+  return [...new Set(S.readings.map(r=>r.pol))]
+         .sort((a,b)=> a==="V" ? -1 : b==="V" ? 1 : a<b ? -1 : 1);
+}
+function polCount(p){ return S.readings.filter(r=>baseUsable(r) && r.pol===p).length; }
+function usable(r){ return baseUsable(r) && r.pol === refPol(); }
 function bestFor(car){
   const c = S.readings.filter(r=>r.carrier===car && usable(r));
   if(!c.length) return null;
@@ -791,6 +855,10 @@ function renderResult(){
         <b>Only one carrier usable so far.</b> This is the strongest bearing measured,
         but no bearing yet has both carriers with SINR of 0 or better. Sweep the other
         SIM before you commit.</div>`}
+    <p class="hint" style="margin-top:9px">From ${polCount(refPol())}
+      ${polName(refPol())} reading${polCount(refPol())===1?"":"s"}. Readings in
+      another polarization are kept and exported, but do not move this
+      bearing.</p>
   </div>`;
 
   h += `<div class="card"><h2>Best per carrier</h2><div class="tiles">`;
@@ -811,6 +879,44 @@ function renderResult(){
           background:var(--accent)"></div></div>
       <div class="hint">${cov.n} of ${cov.of} coarse sectors swept</div>
     </div></div></div>`;
+
+  // Polarization is the second question, and it is only worth asking once the
+  // bearing is settled: at THAT bearing, does a slant beat the swept
+  // polarization on BOTH carriers? A slant that helps one and hurts the other
+  // spends the redundancy this install exists to restore.
+  const pols = polsPresent();
+  if(pols.length > 1 && rec !== null){
+    const ref = refPol();
+    const bestOf = (p,c) => {
+      const g = S.readings.filter(r=>r.pol===p && r.carrier===c && baseUsable(r) &&
+        Math.abs(((r.bearing-rec+540)%360)-180) <= HALF_BEAM);
+      return g.length ? Math.max(...g.map(r=>r.rsrp)) : null;
+    };
+    const refTM = bestOf(ref,"T-Mobile"), refAT = bestOf(ref,"AT&T");
+    let rows = "", winner = null;
+    pols.forEach(p=>{
+      const a = bestOf(p,"T-Mobile"), b = bestOf(p,"AT&T");
+      if(p!==ref && a!==null && b!==null && refTM!==null && refAT!==null
+         && a>refTM && b>refAT) winner = p;
+      rows += `<tr><td>${polName(p)}${p===ref?" &middot; swept":""}</td>
+        <td>${a===null?"&mdash;":a}</td><td>${b===null?"&mdash;":b}</td></tr>`;
+    });
+    h += `<div class="card"><h2>Polarization</h2>
+      <p class="hint" style="margin-top:0">Best RSRP inside the beam at
+        ${rec}&deg;, by polarization. A dash means nothing was measured there in
+        that polarization.</p>
+      <div class="tw"><table><thead><tr><th>Polarization</th>
+        <th>T&#8209;Mobile</th><th>AT&amp;T</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <div class="note${winner?"":" warnbox"}" style="margin-bottom:0">${winner
+        ? `<b>Use ${polName(winner)}.</b> It beats ${polName(ref)} on both carriers
+           at this bearing. Rotate the whole antenna on the stub pipe; the aim
+           does not move.`
+        : `<b>Keep ${polName(ref)}.</b> Nothing measured here beats it on both
+           carriers, and a slant that helps one while hurting the other spends the
+           redundancy this install is for.`}</div>
+    </div>`;
+  }
 
   h += `<div class="card"><h2>All readings</h2>${table(true)}</div>`;
   $("#resultbody").innerHTML=h;
@@ -943,6 +1049,7 @@ const esc = s => String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 /* ============================ wiring ============================ */
 function setBearing(d){ S.bearing=((Math.round(d)%360)+360)%360; save(); refresh(); }
 function refresh(){
+  _refPol = null;                      // readings may have changed underneath it
   $("#bval").textContent=S.bearing;
   $("#blabel").textContent="magnetic · "+pt(S.bearing);
   $("#rcount").textContent=S.readings.length?`(${S.readings.length})`:"";
