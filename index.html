@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+<meta name="apple-mobile-web-app-title" content="Aiming"/>
+<meta name="theme-color" content="#f7f8fa"/>
+<title>Antenna Aiming</title>
+<style>
+/* Layout idea: a four-tab instrument. One scrolling column, a fixed bottom tab bar,
+   and one large polar plot that is the page's centre of gravity on the Survey tab. */
+:root{
+  color-scheme: light;
+  --plane:#f2f3f6;          /* page behind the cards */
+  --surface:#ffffff;        /* card + chart surface (validator surface) */
+  --surface-2:#f7f8fa;      /* recessed wells */
+  --ink:#16181d;
+  --ink-2:#5d636e;
+  --ink-3:#8b919c;
+  --hair:rgba(11,11,11,.10);
+  --grid:#e7e7e7;
+  --axis:#c2c2c2;
+  --accent:#257de0;         /* categorical slot 1 — also T-Mobile */
+  --accent-ink:#ffffff;
+  --carrier-a:#257de0;      /* slot 1 */
+  --carrier-b:#f47230;      /* slot 2 */
+  --q-excellent:#0aac23;    /* status good */
+  --q-usable:#fbb315;       /* status warning */
+  --q-marginal:#f18a59;     /* status serious */
+  --q-poor:#dc3c3d;         /* status critical */
+  --q-none:#b4b9c2;
+  --on-warning:#0b0b0b;
+  --r-lg:18px; --r-md:12px; --r-sm:9px;
+  --shadow:0 1px 2px rgba(11,11,11,.05),0 8px 24px rgba(11,11,11,.06);
+  --font:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --plane:#0b0b0d; --surface:#191919; --surface-2:#202024;
+    --ink:#efefef; --ink-2:#9c9c9c; --ink-3:#74797f;
+    --hair:rgba(255,255,255,.12); --grid:#303030; --axis:#474747;
+    --accent:#338ced; --carrier-a:#338ced; --carrier-b:#e76624;
+    --q-none:#4a4f57; --on-warning:#0b0b0b;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --plane:#0b0b0d; --surface:#191919; --surface-2:#202024;
+  --ink:#efefef; --ink-2:#9c9c9c; --ink-3:#74797f;
+  --hair:rgba(255,255,255,.12); --grid:#303030; --axis:#474747;
+  --accent:#338ced; --carrier-a:#338ced; --carrier-b:#e76624;
+  --q-none:#4a4f57;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  margin:0;background:var(--plane);color:var(--ink);font-family:var(--font);
+  font-size:16px;line-height:1.45;-webkit-text-size-adjust:100%;
+  display:flex;flex-direction:column;overscroll-behavior-y:none;
+}
+#main{
+  flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:max(12px,env(safe-area-inset-top)) 16px 20px;
+}
+.view{display:none;max-width:720px;margin:0 auto}
+.view.on{display:block}
+h1{font-size:21px;margin:4px 0 2px;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:15px;margin:0 0 10px;letter-spacing:-.01em}
+.sub{color:var(--ink-2);font-size:13.5px;margin:0 0 16px}
+.card{
+  background:var(--surface);border:1px solid var(--hair);border-radius:var(--r-lg);
+  padding:16px;margin-bottom:14px;box-shadow:var(--shadow);
+}
+.card.tight{padding:12px}
+.row{display:flex;gap:10px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+.spread{justify-content:space-between}
+.grow{flex:1;min-width:0}
+
+/* ---- controls ---- */
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:46px;padding:0 16px;border-radius:var(--r-md);
+  background:var(--surface-2);border:1px solid var(--hair);
+  font-size:15px;font-weight:550;transition:transform .08s ease,background .15s ease;
+}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.4}
+.btn.armed{background:var(--q-poor);border-color:var(--q-poor);color:#fff}
+.btn.danger{color:var(--q-poor)}
+.seg{display:flex;background:var(--surface-2);border:1px solid var(--hair);
+  border-radius:var(--r-md);padding:3px;gap:3px}
+.seg button{
+  flex:1;min-height:40px;border-radius:var(--r-sm);font-size:14.5px;font-weight:550;
+  color:var(--ink-2);display:flex;align-items:center;justify-content:center;gap:6px;
+}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);
+  box-shadow:0 1px 3px rgba(11,11,11,.14)}
+label.fl{display:block;font-size:12px;font-weight:600;letter-spacing:.03em;
+  text-transform:uppercase;color:var(--ink-3);margin:0 0 5px}
+input[type=text],input[type=number]{
+  width:100%;min-height:46px;padding:0 12px;font:inherit;font-size:16px;
+  background:var(--surface-2);color:var(--ink);
+  border:1px solid var(--hair);border-radius:var(--r-md);
+  font-variant-numeric:tabular-nums;
+}
+input:focus-visible,button:focus-visible,.chk:focus-visible{
+  outline:2.5px solid var(--accent);outline-offset:2px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+
+/* ---- bearing stepper ---- */
+.bearing{display:flex;align-items:center;gap:8px}
+.bearing .big{
+  flex:1;text-align:center;font-size:42px;font-weight:650;letter-spacing:-.03em;
+  font-variant-numeric:tabular-nums;line-height:1.05;
+}
+.bearing .big small{display:block;font-size:11px;font-weight:600;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--ink-3)}
+.step{width:52px;height:52px;border-radius:14px;background:var(--surface-2);
+  border:1px solid var(--hair);font-size:17px;font-weight:600;
+  display:flex;align-items:center;justify-content:center}
+.step:active{transform:scale(.94)}
+
+/* ---- checklist ---- */
+.chk{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;
+  padding:11px 0;border-bottom:1px solid var(--hair)}
+.chk:last-child{border-bottom:0}
+.box{flex:none;width:26px;height:26px;border-radius:8px;border:2px solid var(--axis);
+  display:flex;align-items:center;justify-content:center;margin-top:1px;transition:.15s}
+.chk[aria-checked="true"] .box{background:var(--q-excellent);border-color:var(--q-excellent)}
+.chk[aria-checked="true"] .box svg{opacity:1}
+.box svg{opacity:0;width:15px;height:15px}
+.chk[aria-checked="true"] .ct{color:var(--ink-3);text-decoration:line-through}
+.ct{font-size:14.5px;line-height:1.4}
+.ct em{display:block;font-style:normal;color:var(--ink-3);font-size:12.5px;margin-top:2px}
+.phase{font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--ink-3);margin:18px 0 2px}
+.phase:first-child{margin-top:0}
+
+/* ---- progress ---- */
+.prog{display:flex;align-items:center;gap:14px}
+.ring{flex:none}
+.prog .n{font-size:27px;font-weight:650;letter-spacing:-.02em;line-height:1.1}
+.prog .l{font-size:13px;color:var(--ink-2)}
+
+/* ---- quality chips ---- */
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+  font-size:12px;font-weight:650;letter-spacing:.01em}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.legend{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+
+/* ---- table ---- */
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
+@media (max-width:520px){
+  /* RSRQ, Band and Pol stay in the export and in the printed sheet; on a phone
+     the five that decide the aim come first and nothing is cut off. */
+  .tw th:nth-child(5), .tw td:nth-child(5),
+  .tw th:nth-child(6), .tw td:nth-child(6),
+  .tw th:nth-child(7), .tw td:nth-child(7){display:none}
+  .tw th, .tw td{padding-left:6px;padding-right:6px}
+}
+table{border-collapse:collapse;width:100%;font-size:13px;
+  font-variant-numeric:tabular-nums}
+th,td{padding:8px 9px;text-align:right;border-bottom:1px solid var(--hair);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--ink-3);background:var(--surface-2)}
+tr.best td{background:color-mix(in srgb,var(--q-excellent) 11%,transparent);font-weight:600}
+
+/* ---- stat tiles ---- */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--surface-2);border:1px solid var(--hair);
+  border-radius:var(--r-md);padding:12px}
+.tile .k{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--ink-3)}
+.tile .v{font-size:26px;font-weight:650;letter-spacing:-.025em;margin-top:3px;line-height:1.1}
+.tile .u{font-size:12.5px;color:var(--ink-2);margin-top:1px}
+
+/* ---- tab bar ---- */
+#tabs{
+  flex:none;display:flex;background:var(--surface);border-top:1px solid var(--hair);
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+}
+#tabs button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:6px 2px;border-radius:10px;color:var(--ink-3);font-size:10.5px;font-weight:600}
+#tabs button[aria-selected="true"]{color:var(--accent)}
+#tabs svg{width:23px;height:23px}
+
+.note{background:var(--surface-2);border-left:3px solid var(--accent);
+  border-radius:0 var(--r-sm) var(--r-sm) 0;padding:11px 13px;font-size:13.5px;
+  color:var(--ink-2);margin:12px 0}
+.note b{color:var(--ink)}
+.warnbox{border-left-color:var(--q-usable)}
+.empty{text-align:center;color:var(--ink-3);font-size:14px;padding:26px 10px}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:7px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+textarea{width:100%;min-height:150px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:11.5px;background:var(--surface-2);color:var(--ink);
+  border:1px solid var(--hair);border-radius:var(--r-md);padding:10px;resize:vertical}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+
+/* ---- print / PDF ---- */
+@media print{
+  body{background:#fff;display:block}
+  #tabs,.noprint{display:none!important}
+  #main{overflow:visible;padding:0}
+  .view{display:none!important}
+  .view.printme{display:block!important;max-width:none}
+  .card{box-shadow:none;border:1px solid #ccc;break-inside:avoid}
+  table{font-size:10pt}
+}
+</style>
+</head>
+<body>
+
+<div id="main">
+
+<!-- ====================== SETUP ====================== -->
+<section id="v-setup" class="view on">
+  <h1>Antenna Aiming</h1>
+  <p class="sub">Nextivity CEL-FI LPDA-R (A62-V44-201) &middot; Teltonika RUT241 as signal meter
+    &middot; GEOKON 8910-GTW gateway</p>
+
+  <div class="card">
+    <div class="prog">
+      <svg class="ring" width="62" height="62" viewBox="0 0 62 62" aria-hidden="true">
+        <circle cx="31" cy="31" r="26" fill="none" stroke="var(--grid)" stroke-width="7"/>
+        <circle id="ringfg" cx="31" cy="31" r="26" fill="none" stroke="var(--accent)"
+          stroke-width="7" stroke-linecap="round" stroke-dasharray="163.4"
+          stroke-dashoffset="163.4" transform="rotate(-90 31 31)"/>
+      </svg>
+      <div class="grow">
+        <div class="n"><span id="pdone">0</span> of <span id="ptot">0</span></div>
+        <div class="l" id="plabel">Steps complete</div>
+      </div>
+      <button class="btn" id="resetchk">Reset</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Site profile</h2>
+    <p class="hint" style="margin-top:-4px;margin-bottom:12px">Stored only on this phone.
+      Nothing is sent anywhere.</p>
+    <div class="grid2">
+      <div><label class="fl" for="f-site">Site label</label>
+        <input type="text" id="f-site" placeholder="e.g. Gateway mast"/></div>
+      <div><label class="fl" for="f-crew">Crew</label>
+        <input type="text" id="f-crew" placeholder="Initials"/></div>
+    </div>
+    <div class="grid2" style="margin-top:10px">
+      <div><label class="fl" for="f-decl">Declination &deg;E</label>
+        <input type="number" id="f-decl" value="14" step="0.5"/></div>
+      <div><label class="fl" for="f-height">Antenna height (ft)</label>
+        <input type="number" id="f-height" placeholder="12"/></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Checklist</h2>
+    <div id="checklist"></div>
+  </div>
+
+  <div class="note">
+    <b>Before you start the sweep:</b> leave the router's band selection on
+    <b>Automatic</b>. Do not lock bands. Record whichever band each reading lands on.
+  </div>
+</section>
+
+<!-- ====================== SURVEY ====================== -->
+<section id="v-survey" class="view">
+  <h1>Survey</h1>
+  <p class="sub">Turn the antenna, wait 15&ndash;20 s for the numbers to settle, then log.</p>
+
+  <div class="card tight">
+    <svg id="polar" viewBox="0 0 400 400" role="img"
+         aria-label="Polar plot of signal strength by bearing"></svg>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="card">
+    <div class="bearing">
+      <button class="step" data-d="-5" aria-label="Minus 5 degrees">&minus;5</button>
+      <button class="step" data-d="-1" aria-label="Minus 1 degree">&minus;1</button>
+      <div class="big"><span id="bval">0</span>&deg;<small id="blabel">magnetic &middot; N</small></div>
+      <button class="step" data-d="1" aria-label="Plus 1 degree">+1</button>
+      <button class="step" data-d="5" aria-label="Plus 5 degrees">+5</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn grow" id="jumpnext">Next unswept (20&deg; steps)</button>
+    </div>
+
+    <div style="margin-top:16px">
+      <label class="fl">Carrier</label>
+      <div class="seg" id="seg-carrier">
+        <button data-v="T-Mobile" aria-pressed="true">
+          <span class="dot" style="background:var(--carrier-a)"></span>T&#8209;Mobile</button>
+        <button data-v="AT&amp;T" aria-pressed="false">
+          <span class="dot" style="background:var(--carrier-b)"></span>AT&amp;T</button>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:12px">
+      <div><label class="fl" for="f-rsrp">RSRP</label>
+        <input type="number" id="f-rsrp" inputmode="numeric" placeholder="-98"/></div>
+      <div><label class="fl" for="f-sinr">SINR</label>
+        <input type="number" id="f-sinr" inputmode="numeric" placeholder="6"/></div>
+      <div><label class="fl" for="f-rsrq">RSRQ</label>
+        <input type="number" id="f-rsrq" inputmode="numeric" placeholder="-11"/></div>
+    </div>
+    <div class="grid2" style="margin-top:10px">
+      <div><label class="fl" for="f-band">Band</label>
+        <input type="text" id="f-band" placeholder="B12"/></div>
+      <div><label class="fl" for="f-cell">Cell ID</label>
+        <input type="text" id="f-cell" placeholder="optional"/></div>
+    </div>
+
+    <div style="margin-top:12px">
+      <label class="fl">Polarization</label>
+      <div class="seg" id="seg-pol">
+        <button data-v="V" aria-pressed="true">Vertical</button>
+        <button data-v="+45" aria-pressed="false">+45&deg;</button>
+        <button data-v="-45" aria-pressed="false">&minus;45&deg;</button>
+      </div>
+    </div>
+
+    <button class="btn primary wide" id="logbtn" style="margin-top:14px">Log reading</button>
+    <button class="btn wide" id="nosig" style="margin-top:8px">Log &ldquo;no signal&rdquo; here</button>
+    <p class="hint" id="savedmsg" aria-live="polite"></p>
+  </div>
+
+  <div class="card">
+    <div class="row spread" style="margin-bottom:8px">
+      <h2 style="margin:0">Readings <span id="rcount" class="mono"></span></h2>
+      <button class="btn" id="undo" style="min-height:38px;padding:0 12px">Undo last</button>
+    </div>
+    <div class="tw"><table id="rtable"><tbody></tbody></table></div>
+    <div class="empty" id="rempty">No readings yet. Log your first one above.</div>
+  </div>
+</section>
+
+<!-- ====================== RESULT ====================== -->
+<section id="v-result" class="view">
+  <h1>Result</h1>
+  <p class="sub">The recommendation updates as you log. Measurements decide, not the model.</p>
+  <div id="resultbody"></div>
+</section>
+
+<!-- ====================== EXPORT ====================== -->
+<section id="v-export" class="view">
+  <h1>Export</h1>
+  <p class="sub">Everything lives on this phone until you export it.</p>
+
+  <div class="card">
+    <h2>Save or send</h2>
+    <button class="btn wide primary" id="x-pdf">Save as PDF</button>
+    <p class="hint">Opens the print sheet. On iPhone choose <b>Save to Files</b> or
+      <b>Mail</b> from the share menu.</p>
+    <div class="grid2" style="margin-top:12px">
+      <button class="btn" id="x-csv">CSV</button>
+      <button class="btn" id="x-json">JSON</button>
+    </div>
+    <p class="hint" id="xmsg" aria-live="polite"></p>
+  </div>
+
+  <div class="card">
+    <h2>Raw data</h2>
+    <p class="hint" style="margin-top:-4px">Copy this if the buttons above are blocked.</p>
+    <textarea id="rawout" readonly></textarea>
+    <div class="grid2" style="margin-top:10px">
+      <button class="btn" id="x-copyjson">Copy JSON</button>
+      <button class="btn" id="x-copycsv">Copy CSV</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Session</h2>
+    <button class="btn wide danger" id="x-clear">Delete all readings</button>
+    <p class="hint">Cannot be undone. Export first.</p>
+  </div>
+</section>
+
+<!-- print-only sheet -->
+<section id="v-print" class="view"></section>
+
+</div>
+
+<nav id="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-v="setup">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/>
+      <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>Setup</button>
+  <button role="tab" aria-selected="false" data-v="survey">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/>
+      <path d="M12 12l5-5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>Survey</button>
+  <button role="tab" aria-selected="false" data-v="result">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V10"/><path d="M10 19V5"/>
+      <path d="M16 19v-6"/><path d="M22 19H2"/></svg>Result</button>
+  <button role="tab" aria-selected="false" data-v="export">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/>
+      <path d="M8 7l4-4 4 4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>Export</button>
+</nav>
+
+<script>
+"use strict";
+/* ============================ state ============================ */
+const KEY = "aim.v1";
+const BEAM_DEG  = 42;              // A62 3 dB beamwidth, horizontal
+const HALF_BEAM = BEAM_DEG / 2;
+const PREDICTED = [
+  {m:166, label:"Two-tower site, 13.5 km"},
+  {m:148, label:"Ridge site, 36.3 km"},
+  {m:129, label:"Ridge site, 21.4 km"},
+  {m:284, label:"Clear but distant, 36.2 km"}
+];
+const CHECKS = [
+  ["Before the trip","Router: SIM fitted with power off"],
+  ["Before the trip","Router: admin password set and written down"],
+  ["Before the trip","Router: service mode 4G only, band selection AUTOMATIC"],
+  ["Before the trip","Router: MAIN antenna port identified and labelled"],
+  ["Before the trip","Router: runs from the 12 V battery"],
+  ["Before the trip","Second SIM tested (both carriers)"],
+  ["Before the trip","Battery charged, reads 12.6 V or more"],
+  ["At the mast","Two people present, ladder secured"],
+  ["At the mast","Cellular cable traced and labelled at the gateway"],
+  ["At the mast","LoRa antenna left connected"],
+  ["At the mast","Stub pipe clamped, vertical, clear of the solar panel"],
+  ["At the mast","Antenna on stub, short elements facing out"],
+  ["At the mast","Degree tape fitted and set to north"],
+  ["At the mast","Feedline joined, joint taped, drip loop formed"],
+  ["At the mast","Router on MAIN port, AUX left empty"],
+  ["Sweep","Coarse sweep, 20 degree steps, full circle"],
+  ["Sweep","Fine sweep around the best bearings"],
+  ["Sweep","Polarization tried at the best bearing"],
+  ["Sweep","Second carrier swept"],
+  ["Finish","U-bolts tightened, reading rechecked"],
+  ["Finish","Position marked with paint pen"],
+  ["Finish","Feedline moved to gateway, joint taped"],
+  ["Finish","Both enclosure bulkheads taped"],
+  ["Finish","Gateway confirmed sending in the portal"],
+  ["Finish","Endpoint logger data confirmed"],
+  ["Finish","Readings exported before leaving the site"]
+];
+
+let S = {site:"",crew:"",decl:14,height:"",bearing:0,carrier:"T-Mobile",pol:"V",
+         checks:[],readings:[]};
+
+function load(){
+  try{ const r = localStorage.getItem(KEY); if(r) S = Object.assign(S, JSON.parse(r)); }
+  catch(e){ /* private mode or blocked storage — run from memory */ }
+  if(!Array.isArray(S.checks) || S.checks.length !== CHECKS.length)
+    S.checks = CHECKS.map(()=>false);
+}
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+}
+
+/* ============================ helpers ============================ */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const pt = d => COMPASS[Math.round(((d%360)+360)%360/22.5)%16];
+
+/* Quality bands. Colour is reinforced by the band name everywhere it appears,
+   so meaning never rests on hue alone. */
+function band(r){
+  if(r===null||r===undefined||r==="") return {k:"none",   n:"No signal", c:"var(--q-none)"};
+  if(r >= -85)  return {k:"excellent",n:"Excellent", c:"var(--q-excellent)"};
+  if(r >= -95)  return {k:"usable",   n:"Usable",    c:"var(--q-usable)"};
+  if(r >= -105) return {k:"marginal", n:"Marginal",  c:"var(--q-marginal)"};
+  return             {k:"poor",      n:"Poor",      c:"var(--q-poor)"};
+}
+/* RSRP -> 0..1 radius. -120 at the centre, -70 at the rim. */
+const norm = r => (r===null||r===undefined) ? 0 : Math.max(0,Math.min(1,(r+120)/50));
+const carrierColor = c => c==="AT&T" ? "var(--carrier-b)" : "var(--carrier-a)";
+
+/* ============================ polar plot ============================ */
+function drawPolar(){
+  // cy leaves room above the rim for the N label to clear the subtitle.
+  const sz=400, cx=200, cy=216, R=148;
+  const el = $("#polar");
+  const P = [];
+  const ang = m => (m-90)*Math.PI/180;              // 0 deg magnetic at top
+  const xy = (m,rad) => [cx+Math.cos(ang(m))*rad, cy+Math.sin(ang(m))*rad];
+
+  // rings + rsrp scale labels
+  const RINGLAB = [];
+  [[0.25,"-108"],[0.5,"-95"],[0.75,"-83"],[1,"-70"]].forEach(([f,lab])=>{
+    P.push(`<circle cx="${cx}" cy="${cy}" r="${(R*f).toFixed(1)}" fill="none"
+      stroke="var(--grid)" stroke-width="1"/>`);
+    RINGLAB.push(`<text x="${cx+4}" y="${(cy-R*f+11).toFixed(1)}" font-size="9"
+      fill="var(--ink-3)" font-family="var(--font)" stroke="var(--surface)"
+      stroke-width="3" paint-order="stroke" stroke-linejoin="round">${lab}</text>`);
+  });
+  // spokes + cardinal labels
+  for(let d=0; d<360; d+=30){
+    const [x,y]=xy(d,R);
+    P.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"
+      stroke="var(--grid)" stroke-width="1"/>`);
+    const [lx,ly]=xy(d,R+17);
+    const big = d%90===0;
+    P.push(`<text x="${lx.toFixed(1)}" y="${(ly+4).toFixed(1)}" text-anchor="middle"
+      font-size="${big?12:10}" font-weight="${big?"700":"500"}"
+      fill="${big?"var(--ink-2)":"var(--ink-3)"}" font-family="var(--font)"
+      >${big?["N","E","S","W"][d/90]:d}</text>`);
+  }
+  // predicted bearings — faint guides, not measurements
+  PREDICTED.forEach(p=>{
+    const [x,y]=xy(p.m,R);
+    P.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"
+      stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="3 5" opacity=".45"/>`);
+  });
+
+  // beam wedge at the current best bearing (A62 is about 42 deg wide)
+  const best = bestOverall();
+  if(best){
+    const a0=best.bearing-21, a1=best.bearing+21;
+    const [x0,y0]=xy(a0,R), [x1,y1]=xy(a1,R);
+    P.push(`<path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)}
+      A ${R} ${R} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z"
+      fill="var(--q-excellent)" opacity=".10"/>`);
+  }
+
+  // readings, per carrier
+  ["T-Mobile","AT&T"].forEach(car=>{
+    const pts = S.readings.filter(r=>r.carrier===car && r.rsrp!==null)
+                          .sort((a,b)=>a.bearing-b.bearing);
+    if(pts.length>1){
+      const d = pts.map((r,i)=>{
+        const [x,y]=xy(r.bearing, 10+norm(r.rsrp)*(R-10));
+        return `${i?"L":"M"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      }).join(" ");
+      P.push(`<path d="${d}" fill="none" stroke="${carrierColor(car)}"
+        stroke-width="2" opacity=".55" stroke-linejoin="round"/>`);
+    }
+  });
+  S.readings.forEach(r=>{
+    const rad = r.rsrp===null ? 9 : 10+norm(r.rsrp)*(R-10);
+    const [x,y]=xy(r.bearing,rad);
+    const b=band(r.rsrp);
+    const sq = r.carrier==="AT&T";
+    P.push(sq
+      ? `<rect x="${(x-5).toFixed(1)}" y="${(y-5).toFixed(1)}" width="10" height="10"
+          rx="2" fill="${b.c}" stroke="var(--surface)" stroke-width="2"/>`
+      : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="${b.c}"
+          stroke="var(--surface)" stroke-width="2"/>`);
+  });
+
+  // current bearing needle
+  const [nx,ny]=xy(S.bearing,R+4);
+  P.push(`<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}"
+    stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"/>`);
+  P.push(`<circle cx="${cx}" cy="${cy}" r="4.5" fill="var(--ink)"/>`);
+
+  // heading
+  P.unshift(`<text x="${cx}" y="22" text-anchor="middle" font-size="12.5"
+    font-weight="650" fill="var(--ink)" font-family="var(--font)"
+    >Signal by bearing (magnetic)</text>`);
+  P.unshift(`<text x="${cx}" y="38" text-anchor="middle" font-size="10.5"
+    fill="var(--ink-3)" font-family="var(--font)"
+    >Further from centre is stronger &middot; rings are RSRP in dBm</text>`);
+
+  el.innerHTML = P.concat(RINGLAB).join("");
+
+  $("#legend").innerHTML =
+    [["excellent","Excellent &ge;&minus;85"],["usable","Usable &minus;85 to &minus;95"],
+     ["marginal","Marginal &minus;95 to &minus;105"],["poor","Poor &lt;&minus;105"],
+     ["none","No signal"]]
+    .map(([k,n])=>`<span class="chip" style="background:var(--surface-2)">
+      <span class="dot" style="background:var(--q-${k})"></span>${n}</span>`).join("")
+    + `<span class="chip" style="background:var(--surface-2)">
+      <span class="dot" style="background:var(--carrier-a)"></span>T&#8209;Mobile (circle)</span>
+      <span class="chip" style="background:var(--surface-2)">
+      <span class="dot" style="background:var(--carrier-b)"></span>AT&amp;T (square)</span>`;
+}
+
+/* ============================ analysis ============================ */
+function usable(r){ return r.rsrp!==null && r.sinr!==null && r.sinr>=0; }
+function bestFor(car){
+  const c = S.readings.filter(r=>r.carrier===car && usable(r));
+  if(!c.length) return null;
+  return c.reduce((a,b)=> b.rsrp>a.rsrp ? b : a);
+}
+function bestOverall(){
+  const a=bestFor("T-Mobile"), b=bestFor("AT&T");
+  if(!a) return b; if(!b) return a;
+  return a.rsrp>=b.rsrp ? a : b;
+}
+/* The point of this install: a bearing where BOTH carriers work beats a bearing
+   that is only strong on one. Scores every 1 deg by the weaker of the two
+   carriers inside the 42 deg beam. */
+function bestBoth(){
+  const have = c => S.readings.some(r=>r.carrier===c && usable(r));
+  if(!have("T-Mobile") || !have("AT&T")) return null;
+
+  // Score every whole degree by the WEAKER carrier inside the beam. A bearing
+  // is only as good as the carrier it serves worst, because the point of the
+  // aim is to keep two carriers, not to maximise one.
+  const sc = new Array(360).fill(null);
+  for(let d=0; d<360; d++){
+    const inBeam = c => S.readings.filter(r=>r.carrier===c && usable(r) &&
+      Math.abs(((r.bearing-d+540)%360)-180) <= HALF_BEAM);
+    const A=inBeam("T-Mobile"), B=inBeam("AT&T");
+    if(!A.length || !B.length) continue;
+    const a=Math.max(...A.map(r=>r.rsrp)), b=Math.max(...B.map(r=>r.rsrp));
+    sc[d] = {score:Math.min(a,b), tm:a, att:b};
+  }
+  let top=null;
+  for(const v of sc) if(v && (top===null || v.score>top)) top=v.score;
+  if(top===null) return null;
+
+  // Many neighbouring degrees usually tie for the top score. Aim at the MIDDLE
+  // of the widest run that ties, so a few degrees of mast slip either way
+  // still holds both carriers. Picking the first tied degree would park the
+  // antenna on the edge of its own beam.
+  const ok = d => sc[d] !== null && sc[d].score === top;
+  let best={len:0,start:0};
+  for(let d=0; d<360; d++){
+    if(!ok(d) || ok((d+359)%360)) continue;   // only start at a run's first degree
+    let len=0; while(len<360 && ok((d+len)%360)) len++;
+    if(len>best.len) best={len,start:d};
+  }
+  if(!best.len) return null;
+  const bearing = Math.round(best.start + (best.len-1)/2) % 360;
+  return {bearing, score:top, tm:sc[bearing].tm, att:sc[bearing].att,
+          spanFrom:best.start%360, spanTo:(best.start+best.len-1)%360, span:best.len};
+}
+function sweptCoverage(){
+  const seen=new Set(S.readings.map(r=>Math.round(r.bearing/20)*20%360));
+  return {n:seen.size, of:18, seen};
+}
+function nextUnswept(){
+  const {seen}=sweptCoverage();
+  for(let i=0;i<18;i++){ const d=(Math.round(S.bearing/20)*20+i*20)%360;
+    if(!seen.has(d)) return d; }
+  return null;
+}
+
+function renderResult(){
+  const tm=bestFor("T-Mobile"), att=bestFor("AT&T"), both=bestBoth();
+  const cov=sweptCoverage();
+  let h="";
+
+  if(!S.readings.length){
+    h = `<div class="card"><div class="empty">Log readings on the Survey tab and the
+      recommendation appears here.</div></div>`;
+    $("#resultbody").innerHTML=h; return;
+  }
+
+  const rec = both ? both.bearing : (bestOverall() ? bestOverall().bearing : null);
+  h += `<div class="card">
+    <h2>Recommended aim</h2>
+    <div style="font-size:52px;font-weight:680;letter-spacing:-.035em;line-height:1">
+      ${rec===null?"&mdash;":rec+"&deg;"}</div>
+    <div style="color:var(--ink-2);font-size:14px;margin-top:2px">
+      magnetic${rec!==null?` &middot; ${pt(rec)} &middot; ${((rec+ (+S.decl||0))%360).toFixed(0)}&deg; true`:""}</div>
+    ${both ? `<div class="note" style="margin-bottom:0">
+        <b>Both carriers usable here.</b> Inside the 42&deg; beam this bearing gives
+        T&#8209;Mobile ${both.tm} dBm and AT&amp;T ${both.att} dBm. That redundancy is
+        worth more than a few dB on one carrier alone.</div>`
+      : `<div class="note warnbox" style="margin-bottom:0">
+        <b>Only one carrier usable so far.</b> This is the strongest bearing measured,
+        but no bearing yet has both carriers with SINR of 0 or better. Sweep the other
+        SIM before you commit.</div>`}
+  </div>`;
+
+  h += `<div class="card"><h2>Best per carrier</h2><div class="tiles">`;
+  [["T-Mobile",tm,"a"],["AT&T",att,"b"]].forEach(([n,r,s])=>{
+    h += `<div class="tile">
+      <div class="k"><span class="dot" style="background:var(--carrier-${s});
+        display:inline-block;margin-right:5px"></span>${n}</div>
+      <div class="v">${r?r.bearing+"&deg;":"&mdash;"}</div>
+      <div class="u">${r?`${r.rsrp} dBm &middot; SINR ${r.sinr}${r.band?" &middot; "+r.band:""}`
+        :"no usable reading"}</div></div>`;
+  });
+  h += `</div></div>`;
+
+  h += `<div class="card"><h2>Coverage</h2>
+    <div class="row spread"><div class="grow">
+      <div style="height:9px;background:var(--surface-2);border-radius:5px;overflow:hidden">
+        <div style="height:100%;width:${(cov.n/cov.of*100).toFixed(0)}%;
+          background:var(--accent)"></div></div>
+      <div class="hint">${cov.n} of ${cov.of} coarse sectors swept</div>
+    </div></div></div>`;
+
+  h += `<div class="card"><h2>All readings</h2>${table(true)}</div>`;
+  $("#resultbody").innerHTML=h;
+}
+
+function table(sorted){
+  let rows = S.readings.slice();
+  if(sorted) rows.sort((a,b)=> (b.rsrp===null?-999:b.rsrp)-(a.rsrp===null?-999:a.rsrp));
+  const best = bestOverall();
+  if(!rows.length) return `<div class="empty">No readings yet.</div>`;
+  return `<div class="tw"><table><thead><tr>
+    <th>Brg</th><th>Carrier</th><th>RSRP</th><th>SINR</th><th>RSRQ</th>
+    <th>Band</th><th>Pol</th><th>Quality</th></tr></thead><tbody>` +
+    rows.map(r=>{ const b=band(r.rsrp);
+      return `<tr${best&&r.id===best.id?' class="best"':''}>
+        <td>${r.bearing}&deg;</td>
+        <td><span class="dot" style="background:${carrierColor(r.carrier)};
+          display:inline-block;margin-right:5px"></span>${r.carrier}</td>
+        <td>${r.rsrp===null?"&mdash;":r.rsrp}</td>
+        <td>${r.sinr===null?"&mdash;":r.sinr}</td>
+        <td>${r.rsrq===null?"&mdash;":r.rsrq}</td>
+        <td>${r.band||"&mdash;"}</td><td>${r.pol}</td>
+        <td><span class="chip" style="background:var(--surface-2)">
+          <span class="dot" style="background:${b.c}"></span>${b.n}</span></td></tr>`;
+    }).join("") + `</tbody></table></div>`;
+}
+
+/* ============================ checklist ============================ */
+function renderChecks(){
+  let h="", last="";
+  CHECKS.forEach(([ph,txt],i)=>{
+    if(ph!==last){ h+=`<div class="phase">${ph}</div>`; last=ph; }
+    h+=`<button class="chk" role="checkbox" aria-checked="${S.checks[i]}" data-i="${i}">
+      <span class="box"><svg viewBox="0 0 16 16" fill="none" stroke="#fff"
+        stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 8.5l3.2 3.2L13 5"/></svg></span>
+      <span class="ct">${txt}</span></button>`;
+  });
+  $("#checklist").innerHTML=h;
+  const done=S.checks.filter(Boolean).length;
+  $("#pdone").textContent=done; $("#ptot").textContent=CHECKS.length;
+  $("#plabel").textContent = done===CHECKS.length ? "All steps complete" : "Steps complete";
+  $("#ringfg").setAttribute("stroke-dashoffset", (163.4*(1-done/CHECKS.length)).toFixed(1));
+}
+
+/* ============================ export ============================ */
+function csv(){
+  const head=["timestamp","bearing_mag","bearing_true","carrier","rsrp_dbm","rsrq_db",
+    "sinr_db","band","cell_id","polarization","quality"];
+  const body=S.readings.map(r=>[r.t,r.bearing,((r.bearing+(+S.decl||0))%360).toFixed(0),
+    r.carrier,r.rsrp??"",r.rsrq??"",r.sinr??"",r.band||"",r.cell||"",r.pol,band(r.rsrp).n]);
+  return [head,...body].map(r=>r.map(v=>{
+    const s=String(v); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
+  }).join(",")).join("\n");
+}
+function json(){
+  const both=bestBoth();
+  return JSON.stringify({
+    tool:"Antenna Aiming", version:1, exported:new Date().toISOString(),
+    site:{label:S.site,crew:S.crew,declination_e:+S.decl||0,antenna_height_ft:S.height},
+    equipment:{antenna:"Nextivity CEL-FI LPDA-R A62-V44-201",
+      meter:"Teltonika RUT241", gateway:"GEOKON 8910-GTW"},
+    recommendation:{bearing_magnetic:both?both.bearing:(bestOverall()?.bearing??null),
+      both_carriers_usable:!!both,
+      best_tmobile:bestFor("T-Mobile"), best_att:bestFor("AT&T")},
+    readings:S.readings
+  },null,2);
+}
+function armConfirm(sel, prompt, fn){
+  const b = $(sel); if(!b) return;
+  const home = b.textContent; let armed = false, t = null;
+  const reset = () => { armed = false; b.textContent = home;
+    b.classList.remove("armed"); if(t){ clearTimeout(t); t = null; } };
+  b.addEventListener("click", () => {
+    if(armed){ reset(); fn(); return; }
+    armed = true; b.textContent = prompt; b.classList.add("armed");
+    t = setTimeout(reset, 5000);
+  });
+}
+function download(name,text,mime){
+  try{
+    const b=new Blob([text],{type:mime});
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(b); a.download=name;
+    document.body.appendChild(a); a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},1500);
+    return true;
+  }catch(e){ return false; }
+}
+async function copy(text,msg){
+  try{ await navigator.clipboard.writeText(text); say(msg+" copied to the clipboard."); }
+  catch(e){ say("Copy was blocked. Select the text in the box and copy it by hand."); }
+}
+function say(m){ $("#xmsg").textContent=m; setTimeout(()=>{$("#xmsg").textContent="";},4000); }
+
+function buildPrint(){
+  const both=bestBoth(), tm=bestFor("T-Mobile"), att=bestFor("AT&T");
+  const rec = both?both.bearing:(bestOverall()?.bearing??null);
+  $("#v-print").innerHTML = `
+    <h1 style="margin-bottom:2px">Antenna aiming record</h1>
+    <p class="sub">Nextivity CEL-FI LPDA-R (A62-V44-201) &middot; Teltonika RUT241
+      &middot; GEOKON 8910-GTW<br>
+      ${S.site?"Site: "+esc(S.site)+" &middot; ":""}${S.crew?"Crew: "+esc(S.crew)+" &middot; ":""}
+      ${new Date().toLocaleString()} &middot; declination ${+S.decl||0}&deg;E</p>
+    <div class="card"><h2>Final aim</h2>
+      <div style="font-size:34px;font-weight:680">${rec===null?"&mdash;":rec+"&deg; magnetic"}</div>
+      <div style="color:var(--ink-2)">${rec!==null?
+        ((rec+(+S.decl||0))%360).toFixed(0)+"&deg; true &middot; "+pt(rec):""}</div>
+      <p style="font-size:13px;margin:10px 0 0">
+        ${both?`Both carriers usable within the 42&deg; beam: T-Mobile ${both.tm} dBm,
+          AT&amp;T ${both.att} dBm.`
+         :`Only one carrier usable. Best T-Mobile ${tm?tm.rsrp+" dBm at "+tm.bearing+"&deg;":"none"};
+           best AT&amp;T ${att?att.rsrp+" dBm at "+att.bearing+"&deg;":"none"}.`}</p>
+    </div>
+    <div class="card"><h2>All readings (${S.readings.length})</h2>${table(true)}</div>
+    <p style="font-size:11px;color:var(--ink-3)">
+      Quality bands: Excellent &ge;&minus;85 dBm &middot; Usable &minus;85 to &minus;95
+      &middot; Marginal &minus;95 to &minus;105 &middot; Poor below &minus;105.
+      SINR of 0 dB or more counts as usable.</p>`;
+}
+const esc = s => String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ============================ wiring ============================ */
+function setBearing(d){ S.bearing=((Math.round(d)%360)+360)%360; save(); refresh(); }
+function refresh(){
+  $("#bval").textContent=S.bearing;
+  $("#blabel").textContent="magnetic · "+pt(S.bearing);
+  $("#rcount").textContent=S.readings.length?`(${S.readings.length})`:"";
+  const t=$("#rtable"); const has=S.readings.length>0;
+  $("#rempty").style.display=has?"none":"";
+  t.style.display=has?"":"none";
+  if(has){
+    t.innerHTML = table(false).replace(/^<div class="tw"><table>/,"").replace(/<\/table><\/div>$/,"");
+  }
+  drawPolar(); renderResult(); $("#rawout").value=json();
+}
+
+function init(){
+  load();
+  renderChecks(); refresh();
+  ["site","crew","decl","height"].forEach(k=>{
+    const el=$("#f-"+k); if(!el) return;
+    el.value=S[k]??""; el.addEventListener("input",()=>{S[k]=el.value;save();refresh();});
+  });
+  $("#checklist").addEventListener("click",e=>{
+    const b=e.target.closest(".chk"); if(!b) return;
+    const i=+b.dataset.i; S.checks[i]=!S.checks[i]; save(); renderChecks();
+  });
+  armConfirm("#resetchk","Tap again to clear",()=>{
+    S.checks=CHECKS.map(()=>false); save(); renderChecks();
+  });
+  $$(".step").forEach(b=>b.addEventListener("click",()=>setBearing(S.bearing+(+b.dataset.d))));
+  $("#jumpnext").addEventListener("click",()=>{
+    const d=nextUnswept();
+    if(d===null){ $("#savedmsg").textContent="Every 20° sector has a reading."; }
+    else setBearing(d);
+  });
+  [["#seg-carrier","carrier"],["#seg-pol","pol"]].forEach(([sel,key])=>{
+    $(sel).addEventListener("click",e=>{
+      const b=e.target.closest("button"); if(!b) return;
+      S[key]=b.dataset.v; save();
+      $$(sel+" button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+    });
+  });
+  $("#logbtn").addEventListener("click",()=>addReading(false));
+  $("#nosig").addEventListener("click",()=>addReading(true));
+  armConfirm("#undo","Tap again to remove",()=>{
+    if(!S.readings.length){ return; }
+    const r = S.readings.pop(); save(); refresh();
+    say("Removed the reading at "+r.bearing+"\u00b0.");
+  });
+
+  $("#x-pdf").addEventListener("click",()=>{
+    buildPrint();
+    $$(".view").forEach(v=>v.classList.remove("printme"));
+    $("#v-print").classList.add("printme");
+    if(window.self !== window.top){
+      say("This preview cannot open the print sheet. Open the page at its own "
+        + "web address and the button works. Copy JSON below still works here.");
+      return;
+    }
+    try{ window.print(); }
+    catch(e){ say("Printing is blocked here. Open this page on its own tab, or use Copy JSON."); }
+  });
+  $("#x-csv").addEventListener("click",()=>{
+    download("antenna-aiming.csv",csv(),"text/csv")
+      ? say("CSV saved.") : copy(csv(),"CSV"); });
+  $("#x-json").addEventListener("click",()=>{
+    download("antenna-aiming.json",json(),"application/json")
+      ? say("JSON saved.") : copy(json(),"JSON"); });
+  $("#x-copyjson").addEventListener("click",()=>copy(json(),"JSON"));
+  $("#x-copycsv").addEventListener("click",()=>copy(csv(),"CSV"));
+  armConfirm("#x-clear","Tap again to delete everything",()=>{
+    S.readings=[]; save(); refresh(); say("All readings deleted.");
+  });
+
+  $$("#tabs button").forEach(b=>b.addEventListener("click",()=>{
+    $$("#tabs button").forEach(x=>x.setAttribute("aria-selected",String(x===b)));
+    $$(".view").forEach(v=>v.classList.remove("on"));
+    $("#v-"+b.dataset.v).classList.add("on");
+    $("#main").scrollTop=0;
+  }));
+}
+
+function addReading(noSignal){
+  const num = id => { const v=$(id).value.trim(); return v===""?null:Number(v); };
+  const r = {
+    id: Date.now()+"-"+Math.random().toString(36).slice(2,7),
+    t: new Date().toISOString(),
+    bearing: S.bearing, carrier: S.carrier, pol: S.pol,
+    rsrp: noSignal?null:num("#f-rsrp"),
+    rsrq: noSignal?null:num("#f-rsrq"),
+    sinr: noSignal?null:num("#f-sinr"),
+    band: noSignal?"":$("#f-band").value.trim(),
+    cell: noSignal?"":$("#f-cell").value.trim()
+  };
+  if(!noSignal && r.rsrp===null){
+    $("#savedmsg").textContent="Enter an RSRP value, or use “no signal”."; return; }
+  if(r.rsrp!==null && (r.rsrp>-30 || r.rsrp<-140)){
+    $("#savedmsg").textContent="RSRP looks wrong. It should be between −140 and −30 dBm.";
+    return; }
+  S.readings.push(r); save();
+  ["#f-rsrp","#f-rsrq","#f-sinr"].forEach(s=>$(s).value="");
+  $("#savedmsg").textContent = noSignal
+    ? `No signal logged at ${r.bearing}°.`
+    : `${r.carrier} ${r.rsrp} dBm logged at ${r.bearing}° — ${band(r.rsrp).n}.`;
+  refresh();
+}
+
+init();
+</script>
+</body>
+</html>
